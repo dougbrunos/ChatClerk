@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Responder } from './assistant.ts'
-import type { Language } from './database.ts'
+import type { Call, Language } from './database.ts'
 
 const Output = z.object({
   reply: z.string().describe('Message to the customer, ready to send'),
@@ -32,11 +32,11 @@ export function readKnowledge(folder: string) {
     .join('\n\n')
 }
 
-export function createResponder(dataDir: string, model: string, language: () => Language): Responder {
+export function createResponder(dataDir: string, model: string, language: () => Language, onCall: (call: Call) => void): Responder {
   const empty = resolve(dataDir, 'empty')
   mkdirSync(empty, { recursive: true })
 
-  return async (history) => {
+  return async (history, chat) => {
     const abortController = new AbortController()
     const timeout = setTimeout(() => abortController.abort(), 90_000)
     try {
@@ -60,6 +60,13 @@ export function createResponder(dataDir: string, model: string, language: () => 
         },
       })) {
         if (m.type !== 'result') continue
+        // Failed calls cost money too.
+        const models = Object.values(m.modelUsage)
+        onCall({
+          chat, cost: m.total_cost_usd,
+          input: models.reduce((n, u) => n + u.inputTokens + u.cacheReadInputTokens + u.cacheCreationInputTokens, 0),
+          output: models.reduce((n, u) => n + u.outputTokens, 0),
+        })
         if (m.subtype !== 'success' || m.is_error) {
           throw new Error(`Claude: ${m.subtype === 'success' ? m.result : m.errors.join('; ') || m.subtype}`)
         }

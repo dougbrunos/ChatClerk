@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import logoDark from '@/assets/logo-dark.svg'
+import logo from '@/assets/logo.svg'
 import { ConfirmProvider } from '@/components/confirm.tsx'
 import { Conversations } from '@/components/conversations.tsx'
 import { Knowledge } from '@/components/knowledge.tsx'
 import { Rehearsal } from '@/components/rehearsal.tsx'
 import { SettingsForm } from '@/components/settings-form.tsx'
+import { Usage } from '@/components/usage.tsx'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -12,7 +15,7 @@ import { LanguageContext, useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 import { cn } from '@/lib/utils'
 
-const TABS = [['conversations', 'Conversations'], ['test', 'Test'], ['knowledge', 'Knowledge'], ['settings', 'Settings']] as const
+const TABS = [['conversations', 'Conversations'], ['test', 'Test'], ['knowledge', 'Knowledge'], ['usage', 'Usage'], ['settings', 'Settings']] as const
 const CONNECTION: Record<State['connection'], Text> = {
   connecting: 'Connecting to WhatsApp…', qr: 'WhatsApp not connected', connected: 'Connected',
   replaced: 'Session open elsewhere. Close the other one and restart ChatClerk',
@@ -67,9 +70,14 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-lg font-semibold">ChatClerk</h1>
+        <h1>
+          <picture>
+            <source srcSet={logoDark} media="(prefers-color-scheme: dark)" />
+            <img src={logo} alt="ChatClerk" width={1102} height={255} className="h-8 w-auto" />
+          </picture>
+        </h1>
         <p role="status" className="order-last flex w-full items-center gap-2 text-sm text-muted-foreground sm:order-none sm:w-auto sm:flex-1">
-          <span aria-hidden className={cn('size-2 shrink-0 rounded-full', offline || state?.connection === 'qr' || state?.connection === 'replaced' ? 'bg-destructive' : state?.connection === 'connected' ? 'bg-primary' : 'bg-muted-foreground')} />
+          <span aria-hidden className={cn('size-2 shrink-0 rounded-full', offline || state?.connection === 'qr' || state?.connection === 'replaced' ? 'bg-destructive' : state?.connection === 'connected' ? 'bg-brand' : 'bg-muted-foreground')} />
           {status}
         </p>
         <Select value={language} disabled={!state} onValueChange={(next) => attempt(async () => {
@@ -87,7 +95,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
       {state && (
         <Tabs value={tab} onValueChange={(next) => { history.replaceState(0, '', `#${next}`); setTab(next as typeof tab) }} className="gap-4">
           <TabsList className="w-full sm:w-fit">
-            {TABS.map(([id, label]) => <TabsTrigger key={id} value={id} className="sm:px-3">{t(label)}</TabsTrigger>)}
+            {TABS.map(([id, label]) => <TabsTrigger key={id} value={id} className="px-1 text-xs sm:px-3 sm:text-sm">{t(label)}</TabsTrigger>)}
           </TabsList>
           {/* Every tab stays mounted so that switching never loses what was typed. */}
           {TABS.map(([id]) => (
@@ -95,6 +103,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
               {id === 'conversations' && <Conversations state={state} refresh={refresh} />}
               {id === 'test' && <Rehearsal />}
               {id === 'knowledge' && <Knowledge />}
+              {id === 'usage' && <Usage active={tab === 'usage'} version={state.conversations[0]?.sent_at} />}
               {id === 'settings' && <SettingsForm state={state} refresh={refresh} />}
             </TabsContent>
           ))}

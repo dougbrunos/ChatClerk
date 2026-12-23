@@ -10,7 +10,7 @@ import type { WhatsApp } from './whatsapp.ts'
 
 // Built by `npm run build`. Read once: only these files can ever be served.
 const DIST = new URL('../dist/', import.meta.url)
-const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' }
+const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', svg: 'image/svg+xml' }
 const PAGES = new Map([
   ['/', { type: 'text/html; charset=utf-8', body: readFileSync(new URL('index.html', DIST)) }],
   ...readdirSync(new URL('assets/', DIST)).map((name) => [`/assets/${name}`, {
@@ -78,6 +78,10 @@ export function createDashboard(d: {
       }
     },
     'GET /api/messages': (_req, url) => d.db.history(url.searchParams.get('chat') ?? '', 100),
+    'GET /api/usage': (_req, url) => ({
+      apiKey: !!process.env.ANTHROPIC_API_KEY,
+      ...d.db.usageSince(z.coerce.number().int().min(0).parse(url.searchParams.get('since'))),
+    }),
     'PUT /api/settings': async (req) => {
       const settings = SettingsBody.parse(await readBody(req))
       const { language } = d.db.settings()
@@ -113,7 +117,7 @@ export function createDashboard(d: {
     res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('content-security-policy',
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
     const [, credential = ''] = (req.headers.authorization ?? '').split(' ')
     const password = Buffer.from(credential, 'base64').toString('utf8').replace(/^[^:]*:/, '')

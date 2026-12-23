@@ -8,6 +8,25 @@ const PT = {
   'Test': 'Testar',
   'Knowledge': 'Conhecimento',
   'Settings': 'Ajustes',
+  'Usage': 'Consumo',
+  'Today': 'Hoje',
+  'Last 7 days': 'Últimos 7 dias',
+  'This month': 'Este mês',
+  'Calls to Claude': 'Chamadas ao Claude',
+  'Average per call': 'Média por chamada',
+  'Tokens read': 'Tokens lidos',
+  'Tokens written': 'Tokens escritos',
+  'Tests, not included above': 'Testes, à parte',
+  'Cost': 'Custo',
+  'By conversation, this month': 'Por conversa, este mês',
+  'Estimates in US dollars. The official bill is in the Anthropic Console.':
+    'Estimativas em dólar. A cobrança oficial está no Console da Anthropic.',
+  'No API key is set, so ChatClerk uses the Claude account logged in on this machine. On a subscription these amounts are not charged: they show what the same usage would cost through the API.':
+    'Não há chave de API, então o ChatClerk usa a conta do Claude conectada nesta máquina. Na assinatura, estes valores não são cobrados: mostram quanto o mesmo consumo custaria pela API.',
+  'Every call sends all of Knowledge and the recent messages, so long pages make every reply more expensive.':
+    'Cada chamada envia todo o Conhecimento e as mensagens recentes, então páginas longas encarecem todas as respostas.',
+  'Nothing recorded yet. Usage counts from this version on.':
+    'Nada registrado ainda. O consumo conta a partir desta versão.',
   'Connect WhatsApp': 'Conecte o WhatsApp',
   'On your phone: WhatsApp › Linked devices › Link a device. Use a separate number, never your company\'s main one.':
     'No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho. Use um número separado, nunca o principal da empresa.',

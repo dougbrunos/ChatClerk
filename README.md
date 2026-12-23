@@ -1,4 +1,9 @@
-# ChatClerk
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/01-logos/svg/chatclerk-logo-horizontal-white.svg">
+    <img alt="ChatClerk" src="brand/01-logos/svg/chatclerk-logo.svg" width="320">
+  </picture>
+</h1>
 
 **English** · [Português (Brasil)](README.pt-BR.md)
 
@@ -8,6 +13,7 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 - Answers only from what you write in the dashboard.
 - Notifies your team when information is missing or the customer asks for a person.
 - Goes quiet when someone on your team replies, from the dashboard or the phone.
+- Shows what Claude costs, in total and per conversation.
 - Starts turned off, with a test mode for chosen numbers.
 
 > [!WARNING]

@@ -57,6 +57,21 @@ test('sends a reply, but never an empty one', async () => {
   assert.deepEqual(sent, [['55', 'hi']])
 })
 
+test('reports usage since a moment, with tests apart from customers', async () => {
+  db.touch('55', 'j', 'Ana')
+  const call = { cost: 0.01, input: 100, output: 10 }
+  db.addUsage({ ...call, chat: '55' }, 1000)
+  db.addUsage({ ...call, chat: '55' }, 2000)
+  db.addUsage({ ...call, chat: '66', cost: 0.5 }, 2000)
+  db.addUsage(call, 2000)
+  const usage = async (since: string) => (await request(`/api/usage?since=${since}`)).json()
+  assert.deepEqual((await usage('2000')).customers, { calls: 2, cost: 0.51, input: 200, output: 20 })
+  assert.deepEqual((await usage('0')).tests, { calls: 1, cost: 0.01, input: 100, output: 10 })
+  assert.deepEqual((await usage('0')).conversations.map((c: { name: string; calls: number }) => [c.name, c.calls]), [['', 1], ['Ana', 2]])
+  assert.deepEqual((await usage('3000')).customers, { calls: 0, cost: 0, input: 0, output: 0 })
+  assert.equal((await request('/api/usage?since=abc')).status, 400)
+})
+
 test('validates settings', async () => {
   assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt' })).status, 400)
   assert.equal(db.settings().mode, 'off')
@@ -80,11 +95,12 @@ test('changing the language translates only unedited starter files', async () =>
 test('serves the built page and its files, and nothing else', async () => {
   const html = await (await request('/')).text()
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!)
-  assert.ok(files.length >= 2)
+  const types = { js: /javascript/, css: /css/, svg: /svg/ }
+  assert.ok(files.length >= 3)
   for (const f of files) {
     const r = await request(f)
     assert.equal(r.status, 200, f)
-    assert.match(r.headers.get('content-type')!, f.endsWith('.js') ? /javascript/ : /css/)
+    assert.match(r.headers.get('content-type')!, types[f.split('.').at(-1) as keyof typeof types])
     assert.equal((await fetch(base + f)).status, 401)
   }
   assert.equal((await request('/assets/..%2f..%2fpackage.json')).status, 404)

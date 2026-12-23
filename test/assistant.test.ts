@@ -10,10 +10,10 @@ const TEAM = '5549911112222'
 function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!')) {
   const db = openDatabase(':memory:')
   db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', ...settings })
-  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = []
+  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], chats: (string | undefined)[] = []
   let n = 0
   const failure = { send: false }
-  const assistant = createAssistant(db, async (h) => { seen.push(h.map((m) => m.text)); return think() }, {
+  const assistant = createAssistant(db, async (h, chat) => { seen.push(h.map((m) => m.text)); chats.push(chat); return think() }, {
     newId: () => `bot-${++n}`,
     async send(_jid, text) { if (failure.send) throw new Error('disconnected'); sent.push(text) },
     async typing() {},
@@ -21,7 +21,7 @@ function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> 
   }, { waitMs: 10 })
   const receive = (text: string, extra: Partial<Incoming> = {}) => assistant.receive({
     id: `m-${++n}`, chat: CUSTOMER, jid: `${CUSTOMER}@s.whatsapp.net`, name: 'Ana', author: 'customer', text, sent_at: Date.now(), ...extra })
-  return { db, assistant, sent, alerts, alertIds, seen, failure, receive }
+  return { db, assistant, sent, alerts, alertIds, seen, chats, failure, receive }
 }
 const ok = (reply: string): Reply => ({ reply, handoff: false, reason: '' })
 
@@ -30,6 +30,7 @@ test('groups consecutive messages into one reply', async () => {
   c.receive('hi'); c.receive('how are you?')
   await sleep(50)
   assert.deepEqual(c.seen, [['hi', 'how are you?']])
+  assert.deepEqual(c.chats, [CUSTOMER]) // usage is recorded under this chat
   assert.deepEqual(c.sent, ['Hello!'])
 })
 

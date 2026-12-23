@@ -9,6 +9,7 @@
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
+    --color-brand: var(--brand);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -36,38 +37,41 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Colors from brand/README.md: black leads, blue highlights. */
 :root {
+    --brand: #2442fa;
     --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --foreground: #0a0a0a;
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: #0a0a0a;
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: #0b6b45;
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
+    --popover-foreground: #0a0a0a;
+    --primary: #0a0a0a;
+    --primary-foreground: #ffffff;
+    --secondary: #f1f3f9;
+    --secondary-foreground: #0a0a0a;
+    --muted: #f1f3f9;
+    --muted-foreground: #5f6472;
+    --accent: #f1f3f9;
+    --accent-foreground: #0a0a0a;
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: #0b6b45;
+    --ring: #2442fa;
     --radius: 0.625rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-      --background: oklch(0.145 0 0);
+      --brand: #4d66ff; /* lighter, to stand out on black */
+      --background: #0a0a0a;
       --foreground: oklch(0.985 0 0);
       --card: oklch(0.205 0 0);
       --card-foreground: oklch(0.985 0 0);
       --popover: oklch(0.205 0 0);
       --popover-foreground: oklch(0.985 0 0);
-      --primary: #58c492;
-      --primary-foreground: #0d1a13;
+      --primary: #ffffff;
+      --primary-foreground: #0a0a0a;
       --secondary: oklch(0.269 0 0);
       --secondary-foreground: oklch(0.985 0 0);
       --muted: oklch(0.269 0 0);
@@ -77,7 +81,7 @@
       --destructive: oklch(0.704 0.191 22.216);
       --border: oklch(1 0 0 / 10%);
       --input: oklch(1 0 0 / 15%);
-      --ring: #58c492;
+      --ring: #4d66ff;
   }
 }
 

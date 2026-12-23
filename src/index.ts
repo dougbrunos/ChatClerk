@@ -43,7 +43,7 @@ const db = openDatabase(join(dataDir, 'chatclerk.db'))
 if (!existsSync(knowledge)) {
   cpSync(new URL(`../templates/${db.settings().language}`, import.meta.url), knowledge, { recursive: true })
 }
-const respond = createResponder(dataDir, process.env.MODEL || 'sonnet', () => db.settings().language)
+const respond = createResponder(dataDir, process.env.MODEL || 'sonnet', () => db.settings().language, (call) => db.addUsage(call))
 const whatsapp = createWhatsApp(join(dataDir, 'whatsapp'), {
   message: (m) => assistant.receive(m),
   connected: () => assistant.resume(),

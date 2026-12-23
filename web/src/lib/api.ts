@@ -5,6 +5,7 @@ import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 export type { Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export type State = WhatsAppState & { settings: Settings; conversations: Conversation[] }
+export type Usage = ReturnType<Database['usageSince']> & { apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }
 export type RehearsalMessage = { author: 'customer' | 'bot'; text: string }
 
@@ -20,6 +21,7 @@ async function call<T = unknown>(method: string, route: string, data?: unknown):
 export const api = {
   state: () => call<State>('GET', 'state'),
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
+  usage: (since: number) => call<Usage>('GET', `usage?since=${since}`),
   saveSettings: (settings: Settings) => call('PUT', 'settings', settings),
   send: (chat: string, text: string) => call('POST', 'send', { chat, text }),
   pause: (chat: string) => call('POST', 'pause', { chat }),

@@ -1,7 +1,8 @@
 import type { Author, Database, Message } from './database.ts'
 
 export type Reply = { reply: string; handoff: boolean; reason: string }
-export type Responder = (history: Pick<Message, 'author' | 'text'>[]) => Promise<Reply>
+/** Without a chat, it is a test from the dashboard. */
+export type Responder = (history: Pick<Message, 'author' | 'text'>[], chat?: string) => Promise<Reply>
 export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'> }
 export type Channel = {
   newId(): string
@@ -101,7 +102,7 @@ export function createAssistant(
       const jid = db.conversation(chat)!.jid
       channel.typing(jid).catch(() => {})
 
-      const r = await withSlot(() => respond(history))
+      const r = await withSlot(() => respond(history, chat))
 
       // The team may have replied, or the bot may have been turned off, while Claude was thinking.
       if (isPaused(chat) || !serves(chat)) return

@@ -1,4 +1,9 @@
-# ChatClerk
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/01-logos/svg/chatclerk-logo-horizontal-white.svg">
+    <img alt="ChatClerk" src="brand/01-logos/svg/chatclerk-logo.svg" width="320">
+  </picture>
+</h1>
 
 [English](README.md) · **Português (Brasil)**
 
@@ -8,6 +13,7 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 - Responde só com base no que você escreve no painel.
 - Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
 - Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
+- Mostra o consumo do Claude, no total e por conversa.
 - Começa desligado e tem modo de teste para números escolhidos.
 
 > [!WARNING]

@@ -7,6 +7,10 @@ export type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
 export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; language: Language }
 
+/** One call to Claude. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
+export type Call = { chat?: string; cost: number; input: number; output: number }
+export type UsageTotal = { calls: number; cost: number; input: number; output: number }
+
 const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', language: 'pt' }
 
 /** Databases created by 0.1.0 used Portuguese names. All or nothing: a failure leaves the old database intact. */
@@ -59,6 +63,10 @@ export function openDatabase(file: string) {
       author TEXT NOT NULL, text TEXT NOT NULL, sent_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, sent_at);
     CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS usage (
+      id INTEGER PRIMARY KEY, called_at INTEGER NOT NULL, chat TEXT,
+      cost REAL NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS usage_called_at ON usage (called_at);
   `)
 
   const q = {
@@ -77,6 +85,12 @@ export function openDatabase(file: string) {
     readSettings: db.prepare('SELECT value FROM settings WHERE id = 1'),
     saveSettings: db.prepare(`INSERT INTO settings (id, value) VALUES (1, ?)
       ON CONFLICT (id) DO UPDATE SET value = excluded.value`),
+    addUsage: db.prepare('INSERT INTO usage (called_at, chat, cost, input, output) VALUES (?, ?, ?, ?, ?)'),
+    usageTotal: db.prepare(`SELECT count(*) AS calls, total(cost) AS cost, COALESCE(sum(input), 0) AS input, COALESCE(sum(output), 0) AS output
+      FROM usage WHERE called_at >= ? AND (chat IS NULL) = ?`),
+    usageByChat: db.prepare(`SELECT u.chat, COALESCE(c.name, '') AS name, count(*) AS calls, total(u.cost) AS cost
+      FROM usage u LEFT JOIN conversations c USING (chat)
+      WHERE u.called_at >= ? AND u.chat IS NOT NULL GROUP BY u.chat ORDER BY cost DESC LIMIT 100`),
   }
 
   return {
@@ -91,6 +105,12 @@ export function openDatabase(file: string) {
     pause: (chat: string, until: number, reason: string) => void q.pause.run(until, reason, chat),
     repliesSince: (chat: string, since: number) => (q.replies.get(chat, since) as { n: number }).n,
     list: () => q.list.all() as unknown as (Conversation & { last_text: string; last_author: Author; sent_at: number })[],
+    addUsage: (c: Call, at = Date.now()) => void q.addUsage.run(at, c.chat ?? null, c.cost, c.input, c.output),
+    usageSince: (since: number) => ({
+      customers: q.usageTotal.get(since, 0) as UsageTotal,
+      tests: q.usageTotal.get(since, 1) as UsageTotal,
+      conversations: q.usageByChat.all(since) as { chat: string; name: string; calls: number; cost: number }[],
+    }),
     settings: (): Settings => {
       const row = q.readSettings.get() as { value: string } | undefined
       return row ? { ...DEFAULTS, ...JSON.parse(row.value) } : DEFAULTS

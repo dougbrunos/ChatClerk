@@ -47,7 +47,7 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
             {conversations.map((c) => (
               <li key={c.chat}>
                 <Button variant="outline" aria-pressed={c.chat === chat} onClick={() => setChat(c.chat)}
-                  className={cn('h-auto w-full flex-col items-stretch gap-1 px-3 py-2 text-left', c.chat === chat && 'border-primary dark:border-primary')}>
+                  className={cn('h-auto w-full flex-col items-stretch gap-1 px-3 py-2 text-left', c.chat === chat && 'border-brand dark:border-brand')}>
                   <span className="truncate">{c.name || c.chat}</span>
                   <span className="truncate font-normal text-muted-foreground">{media(c.last_text)}</span>
                   <Badge variant={isPaused(c) && c.reason ? 'destructive' : 'secondary'}>{t(statusOf(c))}</Badge>
