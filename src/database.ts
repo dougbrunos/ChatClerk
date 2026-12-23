@@ -7,15 +7,15 @@ type Conversation = { chat: string; jid: string; name: string; paused_until: num
 type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
 /** `dailyLimit` is in US dollars; 0 means no limit. */
-export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; language: Language; dailyLimit: number }
+export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; language: Language; dailyLimit: number; model: string }
 
-/** One call to Claude. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
-export type Call = { chat?: string; cost: number; input: number; output: number }
+/** One call to the AI. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
+export type Call = { chat?: string; model: string; cost: number; input: number; output: number }
 /** A question the knowledge couldn't answer. */
 export type Gap = { id: number; question: string; times: number; asked_at: number }
 type UsageTotal = { calls: number; cost: number; input: number; output: number }
 
-const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', language: 'pt', dailyLimit: 0 }
+const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', language: 'pt', dailyLimit: 0, model: 'sonnet' }
 
 /** Databases created by 0.1.0 used Portuguese names. All or nothing: a failure leaves the old database intact. */
 function migrateFromPortuguese(db: DatabaseSync) {
@@ -39,8 +39,9 @@ function migrateFromPortuguese(db: DatabaseSync) {
     const row = db.prepare('SELECT value FROM settings WHERE id = 1').get() as { value: string } | undefined
     if (row) {
       const old = JSON.parse(row.value)
-      const settings: Settings = {
-        ...DEFAULTS,
+      const { model: _, ...defaults } = DEFAULTS
+      const settings: Omit<Settings, 'model'> = {
+        ...defaults,
         mode: ({ teste: 'test', ligado: 'on' } as Record<string, Mode>)[old.modo] ?? 'off',
         testNumbers: old.numerosTeste ?? [],
         teamNumber: old.numeroEquipe ?? '',
@@ -55,7 +56,8 @@ function migrateFromPortuguese(db: DatabaseSync) {
   }
 }
 
-export function openDatabase(file: string) {
+/** `model` is the AI in use until someone chooses one in the dashboard. */
+export function openDatabase(file: string, model = DEFAULTS.model) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON')
   migrateFromPortuguese(db)
@@ -80,6 +82,11 @@ export function openDatabase(file: string) {
     db.exec("ALTER TABLE messages ADD COLUMN media TEXT NOT NULL DEFAULT ''")
   }
 
+  // Calls recorded before this column existed don't say which model answered: they only count in the totals.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('usage') WHERE name = 'model'").get()) {
+    db.exec("ALTER TABLE usage ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+  }
+
   const q = {
     conversation: db.prepare('SELECT * FROM conversations WHERE chat = ?'),
     touch: db.prepare(`INSERT INTO conversations (chat, jid, name) VALUES (?, ?, ?)
@@ -98,16 +105,18 @@ export function openDatabase(file: string) {
     readSettings: db.prepare('SELECT value FROM settings WHERE id = 1'),
     saveSettings: db.prepare(`INSERT INTO settings (id, value) VALUES (1, ?)
       ON CONFLICT (id) DO UPDATE SET value = excluded.value`),
-    addUsage: db.prepare('INSERT INTO usage (called_at, chat, cost, input, output) VALUES (?, ?, ?, ?, ?)'),
+    addUsage: db.prepare('INSERT INTO usage (called_at, chat, model, cost, input, output) VALUES (?, ?, ?, ?, ?, ?)'),
     addGap: db.prepare(`INSERT INTO gaps (question, asked_at) VALUES (?, ?)
       ON CONFLICT (question) DO UPDATE SET times = times + 1, asked_at = excluded.asked_at`),
     gaps: db.prepare('SELECT * FROM gaps ORDER BY times DESC, asked_at DESC LIMIT 100'),
     removeGap: db.prepare('DELETE FROM gaps WHERE id = ?'),
     usageTotal: db.prepare(`SELECT count(*) AS calls, total(cost) AS cost, COALESCE(sum(input), 0) AS input, COALESCE(sum(output), 0) AS output
-      FROM usage WHERE called_at >= ? AND (chat IS NULL) = ?`),
+      FROM usage WHERE called_at >= $since AND (chat IS NULL) = $tests AND model = COALESCE($model, model)`),
+    usageByModel: db.prepare(`SELECT model, count(*) AS calls, total(cost) AS cost, sum(input) AS input, sum(output) AS output
+      FROM usage WHERE called_at >= ? AND model <> '' GROUP BY model ORDER BY cost DESC`),
     usageByChat: db.prepare(`SELECT u.chat, COALESCE(c.name, '') AS name, count(*) AS calls, total(u.cost) AS cost
       FROM usage u LEFT JOIN conversations c USING (chat)
-      WHERE u.called_at >= ? AND u.chat IS NOT NULL GROUP BY u.chat ORDER BY cost DESC LIMIT 100`),
+      WHERE u.called_at >= $since AND u.chat IS NOT NULL AND u.model = COALESCE($model, u.model) GROUP BY u.chat ORDER BY cost DESC LIMIT 100`),
   }
 
   return {
@@ -142,18 +151,21 @@ export function openDatabase(file: string) {
     /** Those needing assistance come first. */
     list: () => q.list.all() as unknown as (Conversation & { last_text: string; last_author: Author; sent_at: number })[],
     addUsage(c: Call, at = Date.now()) {
-      // The conversation may have been erased while Claude was thinking.
+      // The conversation may have been erased while the AI was thinking.
       const chat = c.chat === undefined ? null : q.conversation.get(c.chat) ? c.chat : ''
-      q.addUsage.run(at, chat, c.cost, c.input, c.output)
+      q.addUsage.run(at, chat, c.model, c.cost, c.input, c.output)
     },
-    usageSince: (since: number) => ({
-      customers: q.usageTotal.get(since, 0) as UsageTotal,
-      tests: q.usageTotal.get(since, 1) as UsageTotal,
-      conversations: q.usageByChat.all(since) as { chat: string; name: string; calls: number; cost: number }[],
+    /** With a model, only what that one answered; `models` always has them all. */
+    usageSince: (since: number, model: string | null = null) => ({
+      customers: q.usageTotal.get({ since, model, tests: 0 }) as UsageTotal,
+      tests: q.usageTotal.get({ since, model, tests: 1 }) as UsageTotal,
+      /** Customers and tests together: what each model costs. */
+      models: q.usageByModel.all(since) as unknown as (UsageTotal & { model: string })[],
+      conversations: q.usageByChat.all({ since, model }) as { chat: string; name: string; calls: number; cost: number }[],
     }),
     settings: (): Settings => {
       const row = q.readSettings.get() as { value: string } | undefined
-      return row ? { ...DEFAULTS, ...JSON.parse(row.value) } : DEFAULTS
+      return { ...DEFAULTS, model, ...(row && JSON.parse(row.value)) }
     },
     saveSettings: (s: Settings) => void q.saveSettings.run(JSON.stringify(s)),
   }

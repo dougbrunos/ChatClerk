@@ -68,7 +68,7 @@ const PT = {
   'Test the bot': 'Teste o robô',
   'Nothing here goes to WhatsApp.': 'Nada daqui vai para o WhatsApp.',
   'The bot replies with what is in Knowledge, exactly as it would on WhatsApp.': 'O robô responde com o que está em Conhecimento, como faria no WhatsApp.',
-  'Tests also use Claude and count in Usage.': 'Os testes também usam o Claude e contam em Consumo.',
+  'Tests also use the AI and count in Usage.': 'Os testes também usam a IA e contam em Consumo.',
   'The bot is off. In Settings, choose Testing or On.': 'O robô está desligado. Em Ajustes, escolha Em teste ou Ligado.',
   'Loading…': 'Carregando…',
   'Conversations': 'Conversas',
@@ -79,17 +79,24 @@ const PT = {
   'Today': 'Hoje',
   'Last 7 days': 'Últimos 7 dias',
   'This month': 'Este mês',
-  'Calls to Claude': 'Chamadas ao Claude',
+  'Calls to the AI': 'Chamadas à IA',
   'Average per call': 'Média por chamada',
   'Tokens read': 'Tokens lidos',
   'Tokens written': 'Tokens escritos',
   'Tests, not included above': 'Testes, à parte',
   'Cost': 'Custo',
   'By conversation, this month': 'Por conversa, este mês',
-  'Estimates in US dollars. The official bill is in the Anthropic Console.':
-    'Estimativas em dólar. A cobrança oficial está no Console da Anthropic.',
-  'No API key is set, so ChatClerk uses the Claude account logged in on this machine. On a subscription these amounts are not charged: they show what the same usage would cost through the API.':
-    'Não há chave de API, então o ChatClerk usa a conta do Claude conectada nesta máquina. Na assinatura, estes valores não são cobrados: mostram quanto o mesmo consumo custaria pela API.',
+  'AI in use': 'IA em uso',
+  'By model, tests included': 'Por modelo, com os testes',
+  'Calls': 'Chamadas',
+  'Total': 'Total',
+  'Filter by model': 'Filtrar por modelo',
+  'All models': 'Todos os modelos',
+  'Average this month': 'Média no mês',
+  'Estimates in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.':
+    'Estimativas em dólar. A cobrança oficial está no Console da Anthropic, para o Claude, e no Google AI Studio, para o Gemini.',
+  'Claude has no API key, so it uses the account logged in on this machine. On a subscription its amounts are not charged: they show what the same usage would cost through the API.':
+    'O Claude está sem chave de API, então usa a conta conectada nesta máquina. Na assinatura, os valores dele não são cobrados: mostram quanto o mesmo consumo custaria pela API.',
   'Every call sends all of Knowledge and the recent messages, so long pages make every reply more expensive.':
     'Cada chamada envia todo o Conhecimento e as mensagens recentes, então páginas longas encarecem todas as respostas.',
   'Nothing recorded yet. Usage counts from this version on.':
@@ -142,6 +149,12 @@ const PT = {
   'Number that receives alerts': 'Número que recebe os avisos',
   'Gets a message when someone needs assistance. The bot does not reply to this number, except in test mode if it is on the list.':
     'Recebe uma mensagem quando alguém precisa de atendimento. O robô não responde a esse número, exceto no modo teste, se ele estiver na lista.',
+  'AI that replies': 'IA que responde',
+  'Applies from the next message, and to tests too.': 'Vale a partir da próxima mensagem, inclusive nos testes.',
+  'To use Gemini, put GEMINI_API_KEY in the .env file and restart ChatClerk.':
+    'Para usar o Gemini, coloque GEMINI_API_KEY no arquivo .env e reinicie o ChatClerk.',
+  'Use a Google project with billing turned on. On the free plan, Google may use the conversations and have people read them.':
+    'Use um projeto do Google com faturamento ativo. No plano gratuito, o Google pode usar as conversas, e pessoas podem lê-las.',
   'Save settings': 'Salvar ajustes',
   'Disconnect WhatsApp': 'Desconectar WhatsApp',
   'Bot is off': 'Robô desligado',
@@ -195,6 +208,8 @@ const PT_SERVER: Record<string, string> = {
   'Conversation not found': 'Conversa não encontrada',
   'WhatsApp disconnected': 'WhatsApp desconectado',
   'Claude finished without a reply': 'Claude terminou sem resposta',
+  'Gemini finished without a reply': 'Gemini terminou sem resposta',
+  'Gemini needs GEMINI_API_KEY in the .env file': 'O Gemini precisa de GEMINI_API_KEY no arquivo .env',
   '[audio]': '[áudio]',
   '[sticker]': '[figurinha]',
   '[location]': '[localização]',

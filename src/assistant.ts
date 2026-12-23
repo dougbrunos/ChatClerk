@@ -25,11 +25,11 @@ const MAX_AGE = 10 * MINUTE
 const MAX_PER_HOUR = 20
 const MAX_CONCURRENT = 2
 const MAX_IMAGES = 3
-/** Bytes the bot opens. Claude takes images of up to 5 MB once encoded; longer audio takes too long to transcribe. */
+/** Bytes the bot opens. The AI takes images of up to 5 MB once encoded; longer audio takes too long to transcribe. */
 const MAX_OPEN = 3_500_000
 const READABLE = /^image\/(jpeg|png|gif|webp)$/
 
-/** What the team reads. Customers get Claude's reply, in their own language. */
+/** What the team reads. Customers get the AI's reply, in their own language. */
 const TEXTS = {
   pt: {
     customer: 'Cliente', tooMany: 'muitas mensagens em uma hora', noAnswer: 'o robô não soube responder', failed: 'falha ao responder',
@@ -186,7 +186,7 @@ export function createAssistant(
       const r = await withSlot(async () => respond(await openMedia(history), chat))
 
       if (r.missing?.trim()) db.addGap(r.missing.trim().slice(0, 200))
-      // The team may have replied, or the bot may have been turned off, while Claude was thinking.
+      // The team may have replied, or the bot may have been turned off, while the AI was thinking.
       if (!db.conversation(chat) || isPaused(chat) || !serves(chat)) return
 
       const text = r.reply.trim()
@@ -209,7 +209,7 @@ export function createAssistant(
       await handOff(chat, texts().failed)
     } finally {
       busy.delete(chat)
-      // The customer wrote again while Claude was thinking: reply in a new round.
+      // The customer wrote again while the AI was thinking: reply in a new round.
       const history = db.history(chat)
       const seen = history.findIndex((m) => m.id === last)
       if (last && history.slice(seen + 1).some((m) => m.author === 'customer')) schedule(chat)

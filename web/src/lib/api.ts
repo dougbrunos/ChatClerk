@@ -3,13 +3,14 @@ import type { Reply } from '../../../src/assistant.ts'
 import type { Database, Gap, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
+export { MODELS, isGemini } from '../../../src/models.ts'
 export type { Gap, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export const isPaused = (c: Conversation) => c.paused_until > Date.now()
 /** Until someone replies or returns it to the bot, even if the pause has ended. */
 export const needsHelp = (c: Conversation) => !!c.reason
-export type State = WhatsAppState & { settings: Settings; conversations: Conversation[] }
-export type Usage = ReturnType<Database['usageSince']> & { apiKey: boolean }
+export type State = WhatsAppState & { settings: Settings; geminiKey: boolean; conversations: Conversation[] }
+export type Usage = ReturnType<Database['usageSince']> & { model: string; apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }
 export type RehearsalMessage = { author: 'customer' | 'bot'; text: string }
 
@@ -25,7 +26,7 @@ async function call<T = unknown>(method: string, route: string, data?: unknown):
 export const api = {
   state: () => call<State>('GET', 'state'),
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
-  usage: (since: number) => call<Usage>('GET', `usage?since=${since}`),
+  usage: (since: number, model?: string) => call<Usage>('GET', `usage?since=${since}${model ? `&model=${encodeURIComponent(model)}` : ''}`),
   saveSettings: (settings: Settings) => call('PUT', 'settings', settings),
   send(chat: string, text: string, attachment?: Attachment) {
     if (!attachment) return call('POST', 'send', { chat, text })

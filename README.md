@@ -7,7 +7,7 @@
 
 **English** · [Português (Brasil)](README.pt-BR.md)
 
-Open-source WhatsApp assistant that runs on your own machine, answers with Claude and calls a human when it doesn't know.
+Open-source WhatsApp assistant that runs on your own machine, answers with Claude or Gemini and calls a human when it doesn't know.
 
 - Connects by QR code, like WhatsApp Web.
 - Answers only from what you write in the dashboard.
@@ -16,11 +16,12 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 - Lists the questions it couldn't answer, so you can add them to Knowledge.
 - Understands images and, with a transcription service, voice messages.
 - Sends text, images and voice messages from the dashboard.
-- Shows what Claude costs, in total and per conversation, with an optional daily limit.
+- Lets you switch between Claude and Gemini in the dashboard.
+- Shows what the AI costs, in total, per model and per conversation, with an optional daily limit.
 - Starts turned off, with a test mode for chosen numbers.
 
 > [!WARNING]
-> **ChatClerk does not use the official API.** This violates WhatsApp's terms, and the number may be banned. Use a separate number, never your company's main one, and don't send bulk messages. Not affiliated with WhatsApp, Meta or Anthropic.
+> **ChatClerk does not use the official API.** This violates WhatsApp's terms, and the number may be banned. Use a separate number, never your company's main one, and don't send bulk messages. Not affiliated with WhatsApp, Meta, Anthropic or Google.
 
 > [!NOTE]
 > The dashboard starts in Portuguese. Pick **English** in the selector at the top; alerts to your team follow that choice. The assistant always replies in the customer's language.
@@ -36,7 +37,7 @@ cd ChatClerk
 
 ```sh
 docker compose up -d --build
-docker compose exec chatclerk claude auth login   # only if you don't use an API key
+docker compose exec chatclerk claude auth login   # only to use Claude without an API key
 docker compose exec chatclerk cat data/password.txt
 ```
 
@@ -63,7 +64,7 @@ If the number uses WhatsApp Business, turn off its automatic greeting and away m
 
 ## Voice messages
 
-Claude doesn't listen to audio, so by default the bot asks the customer to write. To understand voice messages for free, with no usage limit and without the audio leaving your machine, run Whisper next to ChatClerk (needs Docker):
+By default, the bot doesn't listen to audio and asks the customer to write. To understand voice messages for free, with no usage limit and without the audio leaving your machine, run Whisper next to ChatClerk (needs Docker):
 
 ```sh
 docker compose up -d whisper
@@ -83,7 +84,20 @@ The first start downloads about 1.5 GB and takes up 4 GB of disk. Expect roughly
 
 File, variable and database names are now in English. On first start ChatClerk renames `dados/` to `data/` and converts the database; the old `.env` names still work. Stop the old version and back up `dados/` first: 0.1.0 can't open the converted data. If you wrote your own Docker setup, mount the volume at `/app/data`.
 
-## Claude account
+## Choosing the AI
+
+Pick the model in **Settings**, under **AI that replies**. It applies from the next message, and to **Test** too, so you can compare answers before serving customers. Until you choose, `MODEL` from `.env` applies, or Claude Sonnet.
+
+### Gemini
+
+1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey), in a project **with billing turned on**.
+2. Put it in `.env` as `GEMINI_API_KEY` and restart ChatClerk.
+
+Don't serve customers on the free plan: under [Google's terms](https://ai.google.dev/gemini-api/terms), it may use the conversations to improve its products, people may read them, and you must not send personal data. The free plan also can't be offered to users in the European Economic Area, Switzerland or the United Kingdom. ChatClerk asks Google not to store the conversations.
+
+Google only reports tokens, so ChatClerk works out the cost from the prices in `src/gemini.ts`. If Google changes them, **Usage** and the daily limit will be off until that file is updated.
+
+### Claude
 
 | | When to use |
 |---|---|
@@ -103,9 +117,9 @@ File, variable and database names are now in English. On first start ChatClerk r
 
 ## Data and privacy
 
-Everything is stored in `data/` (with Docker, in the `dados` volume): WhatsApp session, conversations, with their images and audio, and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to Anthropic to generate replies and are kept until you delete them, one by one, from the dashboard. Images sent from the dashboard lose hidden data, such as where the photo was taken. Account for this in your privacy policy (GDPR, LGPD or similar).
+Everything is stored in `data/` (with Docker, in the `dados` volume): WhatsApp session, conversations, with their images and audio, and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to the chosen AI, Anthropic's or Google's, to generate replies and are kept until you delete them, one by one, from the dashboard. Images sent from the dashboard lose hidden data, such as where the photo was taken. Account for this in your privacy policy (GDPR, LGPD or similar).
 
-Claude runs with no tools: it can't access files, the terminal or the internet. Even so, treat everything in **Knowledge** as public, since a persistent customer may be able to extract it.
+The AI runs with no tools: it can't access files, the terminal or the internet. Even so, treat everything in **Knowledge** as public, since a persistent customer may be able to extract it.
 
 ## Development
 
@@ -119,7 +133,9 @@ npm run check
 | File | Role |
 |---|---|
 | `src/assistant.ts` | Rules: when to reply, stay quiet and hand off |
-| `src/claude.ts` | Prompt and Claude call |
+| `src/responder.ts` | Prompt and choice of AI |
+| `src/claude.ts`, `src/gemini.ts` | Call to each AI |
+| `src/models.ts` | Models offered in the dashboard |
 | `src/whatsapp.ts` | WhatsApp connection (Baileys) |
 | `src/dashboard.ts` | Dashboard server |
 | `web/` | Dashboard (React, Tailwind, shadcn/ui) |

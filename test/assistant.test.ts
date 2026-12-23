@@ -9,7 +9,7 @@ const TEAM = '5549911112222'
 
 function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!'), transcribe?: () => Promise<string>) {
   const db = openDatabase(':memory:')
-  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', dailyLimit: 0, ...settings })
+  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', dailyLimit: 0, model: 'sonnet', ...settings })
   const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
   let n = 0
   const failure = { send: false }
@@ -197,12 +197,12 @@ test('messages that arrived while off are flagged with a single alert, unless th
 
 test('the daily limit counts tests too and hands over instead of spending more', async () => {
   const c = scenario({ dailyLimit: 1 })
-  c.db.addUsage({ cost: 5, input: 1, output: 1 }, Date.now() - 25 * 3_600_000)
-  c.db.addUsage({ cost: 0.9, input: 1, output: 1 })
+  c.db.addUsage({ model: 'haiku', cost: 5, input: 1, output: 1 }, Date.now() - 25 * 3_600_000)
+  c.db.addUsage({ model: 'haiku', cost: 0.9, input: 1, output: 1 })
   c.receive('hi')
   await sleep(40)
   assert.equal(c.seen.length, 1)
-  c.db.addUsage({ cost: 0.1, input: 1, output: 1 })
+  c.db.addUsage({ model: 'haiku', cost: 0.1, input: 1, output: 1 })
   c.receive('hi again')
   await sleep(40)
   assert.equal(c.seen.length, 1)
@@ -212,11 +212,11 @@ test('the daily limit counts tests too and hands over instead of spending more',
 test('erasing a conversation leaves nothing behind, even while Claude is thinking', async () => {
   const c = scenario({}, async () => {
     await sleep(40)
-    c.db.addUsage({ chat: CUSTOMER, cost: 1, input: 1, output: 1 })
+    c.db.addUsage({ chat: CUSTOMER, model: 'haiku', cost: 1, input: 1, output: 1 })
     return { reply: 'too late', handoff: true, reason: 'x' }
   })
   c.receive('hi')
-  c.db.addUsage({ chat: CUSTOMER, cost: 1, input: 1, output: 1 })
+  c.db.addUsage({ chat: CUSTOMER, model: 'haiku', cost: 1, input: 1, output: 1 })
   await sleep(25)
   c.assistant.forget(CUSTOMER)
   await sleep(60)

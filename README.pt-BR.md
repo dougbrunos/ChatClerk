@@ -7,7 +7,7 @@
 
 [English](README.md) · **Português (Brasil)**
 
-Atendente de WhatsApp open source que roda na sua máquina, responde com o Claude e chama uma pessoa quando não sabe.
+Atendente de WhatsApp open source que roda na sua máquina, responde com o Claude ou o Gemini e chama uma pessoa quando não sabe.
 
 - Conecta por QR Code, como o WhatsApp Web.
 - Responde só com base no que você escreve no painel.
@@ -16,11 +16,12 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 - Lista as perguntas que não soube responder, para você adicionar ao Conhecimento.
 - Entende imagens e, com um serviço de transcrição, áudios.
 - Envia texto, imagens e mensagens de voz pelo painel.
-- Mostra o consumo do Claude, no total e por conversa, com limite diário opcional.
+- Permite trocar entre Claude e Gemini pelo painel.
+- Mostra o consumo da IA, no total, por modelo e por conversa, com limite diário opcional.
 - Começa desligado e tem modo de teste para números escolhidos.
 
 > [!WARNING]
-> **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta ou Anthropic.
+> **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta, Anthropic ou Google.
 
 > [!NOTE]
 > O painel tem português e inglês: escolha no seletor do topo. Os avisos à equipe seguem essa escolha. O robô sempre responde no idioma do cliente.
@@ -36,7 +37,7 @@ cd ChatClerk
 
 ```sh
 docker compose up -d --build
-docker compose exec chatclerk claude auth login   # só se não usar chave de API
+docker compose exec chatclerk claude auth login   # só para usar o Claude sem chave de API
 docker compose exec chatclerk cat data/password.txt
 ```
 
@@ -63,7 +64,7 @@ Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de
 
 ## Áudios
 
-O Claude não ouve áudio, então, por padrão, o robô pede para o cliente escrever. Para entender áudios de graça, sem limite de uso e sem o áudio sair da sua máquina, rode o Whisper junto do ChatClerk (precisa do Docker):
+Por padrão, o robô não ouve áudio e pede para o cliente escrever. Para entender áudios de graça, sem limite de uso e sem o áudio sair da sua máquina, rode o Whisper junto do ChatClerk (precisa do Docker):
 
 ```sh
 docker compose up -d whisper
@@ -83,7 +84,20 @@ A primeira execução baixa cerca de 1,5 GB e ocupa 4 GB de disco. Em um noteboo
 
 Os nomes de arquivos, variáveis e banco agora são em inglês. Na primeira execução, o ChatClerk renomeia `dados/` para `data/` e converte o banco; os nomes antigos no `.env` continuam valendo. Antes, pare a versão antiga e faça uma cópia de `dados/`: a 0.1.0 não abre os dados convertidos. Se você montou seu próprio Docker, monte o volume em `/app/data`.
 
-## Conta do Claude
+## Escolher a IA
+
+Escolha o modelo em **Ajustes**, no campo **IA que responde**. A troca vale a partir da próxima mensagem e também em **Testar**, para você comparar as respostas antes de atender clientes. Até você escolher, vale o `MODEL` do `.env` ou, sem ele, o Claude Sonnet.
+
+### Gemini
+
+1. Crie uma chave no [Google AI Studio](https://aistudio.google.com/apikey), em um projeto **com faturamento ativo**.
+2. Coloque a chave no `.env` como `GEMINI_API_KEY` e reinicie o ChatClerk.
+
+Não atenda clientes no plano gratuito: pelos [termos do Google](https://ai.google.dev/gemini-api/terms), ele pode usar as conversas para melhorar os produtos dele, pessoas podem lê-las, e não se deve enviar dados pessoais. O plano gratuito também não pode ser oferecido a usuários no Espaço Econômico Europeu, na Suíça e no Reino Unido. O ChatClerk pede ao Google que não armazene as conversas.
+
+O Google só informa os tokens, então o ChatClerk calcula o custo com os preços de `src/gemini.ts`. Se o Google mudar os preços, **Consumo** e o limite diário ficam errados até esse arquivo ser atualizado.
+
+### Claude
 
 | | Quando usar |
 |---|---|
@@ -103,9 +117,9 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 
 ## Dados e privacidade
 
-Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD).
+Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à IA escolhida, da Anthropic ou do Google, para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD).
 
-O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
+A IA roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
 
 ## Desenvolver
 
@@ -119,7 +133,9 @@ Para programar, use `npm run dev` no lugar do `npm start` e abra <http://localho
 | Arquivo | Papel |
 |---|---|
 | `src/assistant.ts` | Regras: quando responder, calar e transferir |
-| `src/claude.ts` | Prompt e chamada ao Claude |
+| `src/responder.ts` | Prompt e escolha da IA |
+| `src/claude.ts`, `src/gemini.ts` | Chamada a cada IA |
+| `src/models.ts` | Modelos oferecidos no painel |
 | `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
 | `src/dashboard.ts` | Servidor do painel |
 | `web/` | Painel (React, Tailwind, shadcn/ui) |

@@ -5,9 +5,10 @@ import { useConfirm } from '@/components/confirm.tsx'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { alertsOn, alertsSupported, setAlerts } from '@/lib/alerts.ts'
-import { api, type Settings, type State } from '@/lib/api.ts'
+import { api, isGemini, MODELS, type Settings, type State } from '@/lib/api.ts'
 import { formatPhone, placeOf } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -24,6 +25,7 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
   const attempt = useAttempt()
   const confirm = useConfirm()
   const [mode, setMode] = useState(state.settings.mode)
+  const [model, setModel] = useState(state.settings.model)
   const [testNumbers, setTestNumbers] = useState(state.settings.testNumbers.map(formatPhone).join('\n'))
   const [teamNumber, setTeamNumber] = useState(formatPhone(state.settings.teamNumber))
 
@@ -37,7 +39,7 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
         title: 'Turn the bot on for everyone?', description: 'It will reply to all individual conversations on this number.', action: 'Turn on',
       })) return
       await api.saveSettings({
-        mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), teamNumber: digits(teamNumber), language: state.settings.language, dailyLimit: Number(dailyLimit),
+        mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), teamNumber: digits(teamNumber), language: state.settings.language, dailyLimit: Number(dailyLimit), model,
       })
       toast.success(t('Settings saved.'))
       await refresh()
@@ -68,6 +70,22 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
                 </div>
               </Row>
             </fieldset>
+            <Row title={<Label htmlFor="model">{t('AI that replies')}</Label>} hint={t('Applies from the next message, and to tests too.')} hintId="modelHint">
+              <Select value={model} onValueChange={setModel}>
+                <SelectTrigger id="model" aria-describedby="modelHint modelNote" className="h-9! w-full"><SelectValue /></SelectTrigger>
+                <SelectContent position="popper">
+                  {/* MODEL in .env may be one that isn't on the list. */}
+                  {!MODELS.some((m) => m.id === state.settings.model) && <SelectItem value={state.settings.model}>{state.settings.model}</SelectItem>}
+                  {MODELS.map(({ id, name }) => (
+                    <SelectItem key={id} value={id} disabled={isGemini(id) && !state.geminiKey}>{name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p id="modelNote" className="mt-2 text-muted-foreground empty:hidden">
+                {!state.geminiKey ? t('To use Gemini, put GEMINI_API_KEY in the .env file and restart ChatClerk.')
+                  : isGemini(model) && t('Use a Google project with billing turned on. On the free plan, Google may use the conversations and have people read them.')}
+              </p>
+            </Row>
             <Row title={<Label htmlFor="testNumbers">{t('Test numbers')}</Label>} hint={t('One per line, with country and area code. E.g. +55 (49) 99999-8888')} hintId="testNumbersHint">
               <Textarea id="testNumbers" inputMode="tel" rows={3} aria-describedby="testNumbersHint" value={testNumbers} onChange={(e) => setTestNumbers(e.target.value)} />
             </Row>

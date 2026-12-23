@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       ANTHROPIC_API_KEY:
+      GEMINI_API_KEY:
       MODEL:
       DASHBOARD_PASSWORD:
       TRANSCRIPTION_URL:

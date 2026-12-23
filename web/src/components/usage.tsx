@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Bar } from '@/components/bar.tsx'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { api, type Usage as UsageData } from '@/lib/api.ts'
+import { api, isGemini, MODELS, type Usage as UsageData } from '@/lib/api.ts'
 import { formatPhone } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -20,17 +21,18 @@ function periodStarts() {
 export function Usage({ active, version }: { active: boolean; version: unknown }) {
   const { t, locale } = useText()
   const attempt = useAttempt()
+  const [filter, setFilter] = useState<string>()
   const [periods, setPeriods] = useState<UsageData[]>()
 
   useEffect(() => {
     if (!active) return
     let current = true
     void attempt(async () => {
-      const next = await Promise.all(periodStarts().map(api.usage))
+      const next = await Promise.all(periodStarts().map((since) => api.usage(since, filter)))
       if (current) setPeriods(next)
     })
     return () => { current = false }
-  }, [active, version])
+  }, [active, version, filter])
 
   // Most calls cost less than a cent.
   const money = (value: number) => new Intl.NumberFormat(locale, {
@@ -38,10 +40,15 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
   }).format(value)
   const count = (value: number) => new Intl.NumberFormat(locale).format(value)
 
+  const compact = (value: number) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+  const nameOf = (model: string) => MODELS.find((m) => m.id === model)?.name ?? model
+
   const month = periods?.[2]
+  // The last 7 days may start before the month does.
+  const models = [...new Set([month, periods?.[1]].flatMap((p) => p?.models.map((m) => m.model) ?? []))]
   const highest = Math.max(...(month?.conversations.map((c) => c.cost) ?? []))
   const rows: [Text, (p: UsageData) => string][] = [
-    ['Calls to Claude', (p) => count(p.customers.calls)],
+    ['Calls to the AI', (p) => count(p.customers.calls)],
     ['Average per call', (p) => p.customers.calls ? money(p.customers.cost / p.customers.calls) : '–'],
     ['Tokens read', (p) => count(p.customers.input)],
     ['Tokens written', (p) => count(p.customers.output)],
@@ -50,7 +57,15 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
 
   return (
     <div className="flex h-full flex-col">
-      <Bar title={t('Usage')} />
+      <Bar title={t('Usage')}>
+        <Select value={filter ?? 'all'} onValueChange={(v) => setFilter(v === 'all' ? undefined : v)}>
+          <SelectTrigger aria-label={t('Filter by model')}><SelectValue /></SelectTrigger>
+          <SelectContent position="popper" align="end">
+            <SelectItem value="all">{t('All models')}</SelectItem>
+            {[...new Set([...MODELS.map((m) => m.id), ...models])].map((model) => <SelectItem key={model} value={model}>{nameOf(model)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Bar>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!periods || !month ? <p className="p-6 text-muted-foreground">{t('Loading…')}</p> : (
           <div className="mx-auto flex max-w-4xl flex-col gap-10 p-4 md:p-6">
@@ -71,11 +86,50 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
                 </tbody>
               </table>
               <p className="max-w-prose text-muted-foreground">
-                {month.apiKey
-                  ? t('Estimates in US dollars. The official bill is in the Anthropic Console.')
-                  : t('No API key is set, so ChatClerk uses the Claude account logged in on this machine. On a subscription these amounts are not charged: they show what the same usage would cost through the API.')}
+                {t('AI in use')}: {nameOf(month.model)}.{' '}
+                {t('Estimates in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.')}
+                {!month.apiKey && [month.model, ...models].some((m) => !isGemini(m)) && ` ${t('Claude has no API key, so it uses the account logged in on this machine. On a subscription its amounts are not charged: they show what the same usage would cost through the API.')}`}
               </p>
             </section>
+            {!filter && models.length > 0 && (
+              <section className="grid gap-3">
+                <h3 className="text-base font-semibold">{t('By model, tests included')}</h3>
+                <table className="w-full text-right tabular-nums [&_td]:py-3 [&_td]:pl-2 [&_td]:align-top [&_th]:font-normal [&_tr]:border-t [&_thead_tr]:border-0">
+                  <thead className="text-muted-foreground">
+                    <tr><td />{PERIODS.map((period) => <th key={period} scope="col" className="pl-2">{t(period)}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {models.map((model) => {
+                      const { cost, calls } = month.models.find((m) => m.model === model) ?? { cost: 0, calls: 0 }
+                      return (
+                        <tr key={model}>
+                          <th scope="row" className="py-3 text-left align-top">
+                            <span className="block">{nameOf(model)}</span>
+                            {calls > 0 && <span className="block text-xs text-muted-foreground">{t('Average this month')}: {money(cost / calls)}</span>}
+                          </th>
+                          {periods.map((p, i) => {
+                            const used = p.models.find((m) => m.model === model)
+                            return (
+                              <td key={i}>
+                                {!used ? '–' : <>
+                                  <span className="block font-medium">{money(used.cost)}</span>
+                                  <span className="block text-xs text-muted-foreground">{t('Calls')}: {count(used.calls)}</span>
+                                  <span className="block text-xs text-muted-foreground">Tokens: {compact(used.input + used.output)}</span>
+                                </>}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
+                    <tr className="font-semibold">
+                      <th scope="row" className="py-3 text-left font-semibold!">{t('Total')}</th>
+                      {periods.map((p, i) => <td key={i}>{money(p.models.reduce((n, m) => n + m.cost, 0))}</td>)}
+                    </tr>
+                  </tbody>
+                </table>
+              </section>
+            )}
             <section className="grid gap-3">
               <h3 className="text-base font-semibold">{t('By conversation, this month')}</h3>
               {!month.conversations.length ? <p className="text-muted-foreground">{t('Nothing recorded yet. Usage counts from this version on.')}</p> : (
@@ -83,7 +137,7 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('Customer')}</TableHead>
-                      <TableHead className="text-right">{t('Calls to Claude')}</TableHead>
+                      <TableHead className="text-right">{t('Calls to the AI')}</TableHead>
                       <TableHead className="text-right">{t('Cost')}</TableHead>
                     </TableRow>
                   </TableHeader>

@@ -55,7 +55,7 @@ export function Rehearsal() {
           </p>
         )} />
       <Composer label={t('Customer message')} value={question} onChange={setQuestion} onSend={send} busy={busy}
-        hint={busy ? t('Replying…') : t('Tests also use Claude and count in Usage.')} />
+        hint={busy ? t('Replying…') : t('Tests also use the AI and count in Usage.')} />
     </div>
   )
 }

@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createAssistant } from './assistant.ts'
-import { createResponder } from './claude.ts'
 import { createDashboard } from './dashboard.ts'
 import { openDatabase } from './database.ts'
 import { createMediaStore } from './media.ts'
+import { createResponder } from './responder.ts'
 import { createTranscriber } from './transcribe.ts'
 import { createWhatsApp } from './whatsapp.ts'
 
@@ -41,11 +41,11 @@ function readPassword() {
   return readFileSync(passwordFile, 'utf8').trim()
 }
 
-const db = openDatabase(join(dataDir, 'chatclerk.db'))
+const db = openDatabase(join(dataDir, 'chatclerk.db'), process.env.MODEL || undefined)
 if (!existsSync(knowledge)) {
   cpSync(new URL(`../templates/${db.settings().language}`, import.meta.url), knowledge, { recursive: true })
 }
-const respond = createResponder(dataDir, process.env.MODEL || 'sonnet', () => db.settings().language, (call) => db.addUsage(call))
+const respond = createResponder(dataDir, db.settings, (call) => db.addUsage(call))
 const whatsapp = createWhatsApp(join(dataDir, 'whatsapp'), {
   message: (m) => assistant.receive(m),
   connected: () => assistant.resume(),

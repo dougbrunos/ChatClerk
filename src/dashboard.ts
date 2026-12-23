@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { Assistant, Responder } from './assistant.ts'
 import type { Database, Language } from './database.ts'
 import { toVoice } from './media.ts'
+import { MODELS, isGemini } from './models.ts'
 import type { WhatsApp } from './whatsapp.ts'
 
 // Built by `npm run build`. Read once: only these files can ever be served.
@@ -87,17 +88,23 @@ export function createDashboard(d: {
         ...state,
         qr: qr && (await QRCode.toDataURL(qr, { width: 280, margin: 2 })),
         settings: d.db.settings(),
+        geminiKey: !!process.env.GEMINI_API_KEY,
         conversations: d.db.list(),
       }
     },
     'GET /api/messages': (_req, url) => d.db.history(url.searchParams.get('chat') ?? '', 100),
     'GET /api/usage': (_req, url) => ({
+      model: d.db.settings().model,
       apiKey: !!process.env.ANTHROPIC_API_KEY,
-      ...d.db.usageSince(z.coerce.number().int().min(0).parse(url.searchParams.get('since'))),
+      ...d.db.usageSince(z.coerce.number().int().min(0).parse(url.searchParams.get('since')), url.searchParams.get('model')),
     }),
     'PUT /api/settings': async (req) => {
-      const settings = SettingsBody.parse(await readBody(req))
-      const { language } = d.db.settings()
+      const { language, model } = d.db.settings()
+      const settings = SettingsBody.extend({
+        // MODEL in .env may be one that isn't on the list.
+        model: z.string().refine((m) => m === model || MODELS.some(({ id }) => id === m), 'Invalid data')
+          .refine((m) => m === model || !isGemini(m) || !!process.env.GEMINI_API_KEY, 'Gemini needs GEMINI_API_KEY in the .env file'),
+      }).parse(await readBody(req))
       d.db.saveSettings(settings)
       if (settings.language !== language) translateTemplates(d.knowledge, language, settings.language)
     },

@@ -82,27 +82,36 @@ test('serves the media of a message, whole or in parts', async () => {
 
 test('reports usage since a moment, with tests apart from customers', async () => {
   db.touch('55', 'j', 'Ana')
-  const call = { cost: 0.01, input: 100, output: 10 }
+  const call = { model: 'haiku', cost: 0.01, input: 100, output: 10 }
   db.addUsage({ ...call, chat: '55' }, 1000)
   db.addUsage({ ...call, chat: '55' }, 2000)
-  db.addUsage({ ...call, chat: '66', cost: 0.5 }, 2000)
+  db.addUsage({ ...call, chat: '66', model: 'opus', cost: 0.5 }, 2000)
   db.addUsage(call, 2000)
   const usage = async (since: string) => (await request(`/api/usage?since=${since}`)).json()
   assert.deepEqual((await usage('2000')).customers, { calls: 2, cost: 0.51, input: 200, output: 20 })
   assert.deepEqual((await usage('0')).tests, { calls: 1, cost: 0.01, input: 100, output: 10 })
   assert.deepEqual((await usage('0')).conversations.map((c: { name: string; calls: number }) => [c.name, c.calls]), [['', 1], ['Ana', 2]])
+  assert.deepEqual((await usage('0')).models.map((m: { model: string; calls: number; input: number }) => [m.model, m.calls, m.input]), [['opus', 1, 100], ['haiku', 3, 300]])
+  const haiku = await usage('0&model=haiku')
+  assert.deepEqual([haiku.customers.calls, haiku.tests.calls, haiku.conversations.length, haiku.models.length], [2, 1, 1, 2])
   assert.deepEqual((await usage('3000')).customers, { calls: 0, cost: 0, input: 0, output: 0 })
   assert.equal((await request('/api/usage?since=abc')).status, 400)
 })
 
 test('validates settings', async () => {
-  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt', dailyLimit: 0 })).status, 400)
+  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt', dailyLimit: 0, model: 'sonnet' })).status, 400)
   assert.equal(db.settings().mode, 'off')
-  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', language: 'en', dailyLimit: 2.5 })).status, 200)
+  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', language: 'en', dailyLimit: 2.5, model: 'haiku' })).status, 200)
   assert.equal(db.settings().mode, 'test')
   assert.equal(db.settings().language, 'en')
   assert.equal((await put('/api/settings', { ...db.settings(), language: 'xx' })).status, 400)
   assert.equal((await put('/api/settings', { ...db.settings(), dailyLimit: -1 })).status, 400)
+  const choose = async (model: string) => (await put('/api/settings', { ...db.settings(), model })).status
+  delete process.env.GEMINI_API_KEY
+  assert.deepEqual([await choose('gemini-3.8-flash'), await choose('--x'), await choose('opus')], [400, 400, 200])
+  process.env.GEMINI_API_KEY = 'key'
+  assert.equal(await choose('gemini-3.8-flash'), 200)
+  assert.equal(db.settings().model, 'gemini-3.8-flash')
 })
 
 test('changing the language translates only unedited starter files', async () => {
