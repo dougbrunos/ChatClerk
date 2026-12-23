@@ -23,9 +23,6 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 > [!WARNING]
 > **ChatClerk does not use the official API.** This violates WhatsApp's terms, and the number may be banned. Use a separate number, never your company's main one, and don't send bulk messages. Not affiliated with WhatsApp, Meta, Anthropic or Google.
 
-> [!NOTE]
-> The dashboard starts in English and also speaks Portuguese. Your choice in the language selector is saved, and alerts to your team follow it. The assistant always replies in the customer's language.
-
 ## Install
 
 ```sh

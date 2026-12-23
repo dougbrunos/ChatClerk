@@ -23,9 +23,6 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 > [!WARNING]
 > **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta, Anthropic ou Google.
 
-> [!NOTE]
-> O painel começa em inglês. Escolha **Português** no seletor de idioma: a escolha fica salva, e os avisos à equipe a seguem. O robô sempre responde no idioma do cliente.
-
 ## Instalar
 
 ```sh
