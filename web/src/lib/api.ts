@@ -1,8 +1,10 @@
 import type { Attachment } from './attachment.ts'
 import type { Reply } from '../../../src/assistant.ts'
 import type { Account, Database, Gap, Group, Message, Settings } from '../../../src/database.ts'
+import type { Rates } from '../../../src/rates.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
+export { CURRENCIES, type Currency } from '../../../src/rates.ts'
 export { MODELS, isGemini } from '../../../src/models.ts'
 export type { Account, Gap, Group, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
@@ -43,6 +45,7 @@ export const api = {
   state: () => call<State>('GET', 'state'),
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
   usage: (since: number, model?: string) => call<Usage>('GET', `usage?since=${since}${model ? `&model=${encodeURIComponent(model)}` : ''}`),
+  rates: () => call<Rates>('GET', 'rates'),
   saveSettings: (settings: Settings) => call('PUT', 'settings', settings),
   send(chat: string, text: string, attachment?: Attachment) {
     if (!attachment) return call('POST', 'send', { chat, text })

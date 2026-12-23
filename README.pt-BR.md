@@ -18,7 +18,7 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 - Entende imagens e, com um serviço de transcrição, áudios.
 - Envia texto, imagens e mensagens de voz pelo painel.
 - Permite trocar entre Claude e Gemini pelo painel.
-- Mostra o consumo da IA, no total, por modelo e por conversa, com limite diário opcional.
+- Mostra o consumo da IA, no total, por modelo e por conversa, na moeda que você escolher, com limite diário opcional.
 - Começa desligado e tem modo de teste para números escolhidos.
 
 > [!WARNING]
@@ -123,7 +123,7 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 
 ## Dados e privacidade
 
-Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à IA escolhida, da Anthropic ou do Google, para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD).
+Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à IA escolhida, da Anthropic ou do Google, para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD). Se alguém escolher em **Consumo** uma moeda que não seja o dólar, o ChatClerk busca a cotação no [Frankfurter](https://frankfurter.dev), sem enviar nenhum dado seu.
 
 A IA roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
 

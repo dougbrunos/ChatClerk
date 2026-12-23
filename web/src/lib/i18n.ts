@@ -93,8 +93,11 @@ const PT = {
   'Filter by model': 'Filtrar por modelo',
   'All models': 'Todos os modelos',
   'Average this month': 'Média no mês',
-  'Estimates in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.':
-    'Estimativas em dólar. A cobrança oficial está no Console da Anthropic, para o Claude, e no Google AI Studio, para o Gemini.',
+  'Currency': 'Moeda',
+  'Reference rate, applied to past days too. The bank or card may charge another one, plus taxes.':
+    'Cotação de referência, aplicada também aos dias anteriores. O banco ou o cartão pode cobrar outra, mais impostos.',
+  'Estimates, recorded in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.':
+    'Estimativas, registradas em dólar. A cobrança oficial está no Console da Anthropic, para o Claude, e no Google AI Studio, para o Gemini.',
   'Claude has no API key, so it uses the account logged in on this machine. On a subscription its amounts are not charged: they show what the same usage would cost through the API.':
     'O Claude está sem chave de API, então usa a conta conectada nesta máquina. Na assinatura, os valores dele não são cobrados: mostram quanto o mesmo consumo custaria pela API.',
   'Every call sends all of Knowledge and the recent messages, so long pages make every reply more expensive.':
@@ -256,6 +259,7 @@ const PT_SERVER: Record<string, string> = {
   'The name cannot contain *': 'O nome não pode ter *',
   'The password needs at least 8 characters': 'A senha precisa de pelo menos 8 caracteres',
   'Internal error': 'Erro interno',
+  'Could not get the exchange rate': 'Não foi possível obter a cotação. Os valores continuam em dólar',
   'Conversation not found': 'Conversa não encontrada',
   'WhatsApp disconnected': 'WhatsApp desconectado',
   'Claude finished without a reply': 'Claude terminou sem resposta',

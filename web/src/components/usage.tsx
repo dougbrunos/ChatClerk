@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Bar } from '@/components/bar.tsx'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { api, isGemini, MODELS, type Usage as UsageData } from '@/lib/api.ts'
+import { api, CURRENCIES, isGemini, MODELS, type Currency, type Usage as UsageData } from '@/lib/api.ts'
 import { formatPhone } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -23,6 +23,12 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
   const attempt = useAttempt()
   const [filter, setFilter] = useState<string>()
   const [periods, setPeriods] = useState<UsageData[]>()
+  const [currency, setCurrency] = useState<Currency>(() => CURRENCIES.find((c) => c === localStorage.getItem('currency')) ?? 'USD')
+  const [rates, setRates] = useState<Awaited<ReturnType<typeof api.rates>>>({})
+  const converting = currency !== 'USD'
+  useEffect(() => { if (active && converting) void attempt(async () => setRates(await api.rates())) }, [active, converting])
+  // Dollars until the rate arrives, or if it never does: never a wrong amount.
+  const quote = converting ? rates[currency] : undefined
 
   useEffect(() => {
     if (!active) return
@@ -35,9 +41,13 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
   }, [active, version, filter])
 
   // Most calls cost less than a cent.
-  const money = (value: number) => new Intl.NumberFormat(locale, {
-    style: 'currency', currency: 'USD', minimumFractionDigits: value > 0 && value < 1 ? 4 : 2,
-  }).format(value)
+  const money = (dollars: number) => {
+    const value = dollars * (quote?.rate ?? 1)
+    return new Intl.NumberFormat(locale, {
+      style: 'currency', currency: quote ? currency : 'USD', minimumFractionDigits: value > 0 && value < 1 ? 4 : undefined,
+    }).format(value)
+  }
+  const currencyName = new Intl.DisplayNames(locale, { type: 'currency' })
   const count = (value: number) => new Intl.NumberFormat(locale).format(value)
 
   const compact = (value: number) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -58,6 +68,12 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
   return (
     <div className="flex h-full flex-col">
       <Bar title={t('Usage')}>
+        <Select value={currency} onValueChange={(c) => { setCurrency(c as Currency); localStorage.setItem('currency', c) }}>
+          <SelectTrigger aria-label={t('Currency')}><SelectValue>{currency}</SelectValue></SelectTrigger>
+          <SelectContent position="popper" align="end">
+            {CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}, {currencyName.of(c)}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <Select value={filter ?? 'all'} onValueChange={(v) => setFilter(v === 'all' ? undefined : v)}>
           <SelectTrigger aria-label={t('Filter by model')}><SelectValue /></SelectTrigger>
           <SelectContent position="popper" align="end">
@@ -87,9 +103,15 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
               </table>
               <p className="max-w-prose text-muted-foreground">
                 {t('AI in use')}: {nameOf(month.model)}.{' '}
-                {t('Estimates in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.')}
+                {t('Estimates, recorded in US dollars. The official bill is in the Anthropic Console, for Claude, and in Google AI Studio, for Gemini.')}
                 {!month.apiKey && [month.model, ...models].some((m) => !isGemini(m)) && ` ${t('Claude has no API key, so it uses the account logged in on this machine. On a subscription its amounts are not charged: they show what the same usage would cost through the API.')}`}
               </p>
+              {quote && (
+                <p className="max-w-prose text-muted-foreground">
+                  US$ 1 = {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumSignificantDigits: 5 }).format(quote.rate)} ({new Date(`${quote.date}T12:00`).toLocaleDateString(locale)}).{' '}
+                  {t('Reference rate, applied to past days too. The bank or card may charge another one, plus taxes.')}
+                </p>
+              )}
             </section>
             {!filter && models.length > 0 && (
               <section className="grid gap-3">

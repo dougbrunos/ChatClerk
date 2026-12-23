@@ -8,6 +8,7 @@ import { createAuth, HttpError, SESSION_DAYS } from './auth.ts'
 import type { Account, Database, Language } from './database.ts'
 import { toVoice } from './media.ts'
 import { MODELS, isGemini } from './models.ts'
+import { exchangeRates } from './rates.ts'
 import type { WhatsApp } from './whatsapp.ts'
 
 // Built by `npm run build`. Read once: only these files can ever be served.
@@ -118,6 +119,7 @@ export function createDashboard(d: {
       apiKey: !!process.env.ANTHROPIC_API_KEY,
       ...d.db.usageSince(z.coerce.number().int().min(0).parse(url.searchParams.get('since')), url.searchParams.get('model')),
     }),
+    'GET /api/rates': () => exchangeRates(),
     'PUT /api/settings': async (req) => {
       const { language, model } = d.db.settings()
       const settings = SettingsBody.extend({
