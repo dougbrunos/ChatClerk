@@ -4,7 +4,8 @@ import {
 } from 'baileys'
 import { rmSync } from 'node:fs'
 import { pino } from 'pino'
-import type { Channel, Incoming, Media } from './assistant.ts'
+import type { Channel, Incoming } from './assistant.ts'
+import { secondsOf, VOICE } from './media.ts'
 
 export type State = { connection: 'connecting' | 'qr' | 'connected' | 'replaced'; qr?: string; number?: string }
 
@@ -13,16 +14,15 @@ const MEDIA: Record<string, string> = {
   contactMessage: '[contact]', contactsArrayMessage: '[contacts]',
 }
 
-const MAX_MEDIA = 3_500_000 // bytes; Claude takes images of up to 5 MB once encoded
+const MAX_MEDIA = 16_000_000 // bytes
 
-/** Images Claude can see, and audio. */
-export function mediaOf(msg: Pick<WAMessage, 'message'>): Omit<Media, 'load'> | undefined {
+/** Type of the image or audio, or undefined for what the dashboard can't show. */
+export function mediaOf(msg: Pick<WAMessage, 'message'>): string | undefined {
   const c = extractMessageContent(msg.message)
   const file = c?.imageMessage ?? c?.audioMessage
-  if (!file || Number(file.fileLength ?? 0) > MAX_MEDIA) return
-  const mime = file.mimetype ?? ''
-  if (c?.audioMessage) return { type: 'audio', mime }
-  if (/^image\/(jpeg|png|gif|webp)$/.test(mime)) return { type: 'image', mime }
+  const mime = file?.mimetype ?? ''
+  // The sender chooses the type and the dashboard serves it: nothing that a browser could run.
+  if (Number(file?.fileLength ?? 0) <= MAX_MEDIA && /^(image\/(jpeg|png|gif|webp)|audio\/(ogg|mpeg|mp4|aac|amr|wav)(; ?codecs=[\w.]+)?)$/.test(mime)) return mime
 }
 
 /** Readable text of the message, or undefined for anything that isn't conversation (reaction, edit, poll...). */
@@ -48,6 +48,8 @@ export function createWhatsApp(
   let state: State = { connection: 'connecting' }
   let attempts = 0
   let closed = false
+  /** WhatsApp asks for a message again when the other phone couldn't open it. */
+  const attachments = new Map<string, WAMessage['message']>()
 
   async function translate(s: WASocket, m: WAMessage): Promise<Incoming | undefined> {
     const jid = m.key.remoteJid
@@ -58,7 +60,7 @@ export function createWhatsApp(
     // WhatsApp may identify the same person by phone number or by LID; conversations use the phone number.
     const pn = [jid, m.key.remoteJidAlt].find((j) => isPnUser(j ?? undefined)) ??
       (await s.signalRepository.lidMapping.getPNForLID(jid))
-    const media = m.key.fromMe ? undefined : mediaOf(m)
+    const media = mediaOf(m)
     return {
       id: m.key.id,
       chat: jidDecode(pn ?? undefined)?.user ?? jid,
@@ -67,10 +69,8 @@ export function createWhatsApp(
       author: m.key.fromMe ? 'team' : 'customer',
       text,
       sent_at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now(),
-      media: media && {
-        ...media,
-        load: () => downloadMediaMessage(m, 'buffer', { options: { signal: AbortSignal.timeout(30_000) } }, { logger, reuploadRequest: s.updateMediaMessage }),
-      },
+      media,
+      load: media ? () => downloadMediaMessage(m, 'buffer', { options: { signal: AbortSignal.timeout(60_000) } }, { logger, reuploadRequest: s.updateMediaMessage }) : undefined,
     }
   }
 
@@ -85,6 +85,7 @@ export function createWhatsApp(
       syncFullHistory: false,
       shouldSyncHistoryMessage: () => false,
       getMessage: async ({ id }) => {
+        if (id && attachments.has(id)) return attachments.get(id) ?? undefined
         const text = id ? on.sentText(id) : undefined
         return text ? { conversation: text } : undefined
       },
@@ -140,8 +141,16 @@ export function createWhatsApp(
 
   const channel: Channel = {
     newId: () => generateMessageIDV2(sock?.user?.id),
-    async send(jid, text, id) {
-      await ready().sendMessage(jid, { text }, { messageId: id })
+    async send(jid, text, id, attachment) {
+      const sent = await ready().sendMessage(jid, !attachment ? { text }
+        : 'voice' in attachment ? { audio: attachment.voice, ptt: true, mimetype: VOICE, seconds: secondsOf(attachment.voice) }
+        : {
+              image: attachment.image, width: attachment.width, height: attachment.height, jpegThumbnail: attachment.thumbnail,
+              caption: text || undefined, mimetype: 'image/jpeg',
+            }, { messageId: id })
+      if (!attachment) return
+      attachments.set(id, sent?.message)
+      if (attachments.size > 100) attachments.delete(attachments.keys().next().value!)
     },
     async typing(jid) {
       await ready().sendPresenceUpdate('composing', jid)

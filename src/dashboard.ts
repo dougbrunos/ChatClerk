@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import { z } from 'zod'
 import type { Assistant, Responder } from './assistant.ts'
 import type { Database, Language } from './database.ts'
+import { toVoice } from './media.ts'
 import type { WhatsApp } from './whatsapp.ts'
 
 // Built by `npm run build`. Read once: only these files can ever be served.
@@ -18,6 +19,7 @@ const PAGES = new Map([
   }] as const),
 ])
 const MAX_BODY = 1_000_000
+const MAX_ATTACHMENT = 16_000_000 // encoded
 
 const phone = z.string().regex(/^\d{10,15}$/, 'Use digits only, with country and area code. E.g. 5549999998888')
 const SettingsBody = z.object({
@@ -30,17 +32,26 @@ const SettingsBody = z.object({
 const FileName = z.object({ name: z.string().regex(/^[\p{L}\p{N}_-]{1,60}\.md$/u, 'Invalid file name') })
 const FileBody = FileName.extend({ content: z.string() })
 const ChatBody = z.object({ chat: z.string() })
-const SendBody = z.object({ chat: z.string(), text: z.string().trim().min(1).max(4000) })
+const file = z.base64().transform((s) => Buffer.from(s, 'base64'))
+const SendBody = z.object({
+  chat: z.string(), text: z.string().trim().max(4000),
+  // The dashboard turns every image into JPEG before sending it here.
+  image: z.object({
+    image: file.refine((b) => b.subarray(0, 3).toString('hex') === 'ffd8ff'), thumbnail: z.base64().max(20_000),
+    width: z.number().int().positive(), height: z.number().int().positive(),
+  }).optional(),
+  recording: file.optional(),
+}).refine((b) => b.text || b.image || b.recording)
 const SimulationBody = z.object({
   history: z.array(z.object({ author: z.enum(['customer', 'bot']), text: z.string().min(1).max(4000) })).min(1).max(30),
 })
 
-async function readBody(req: IncomingMessage) {
+async function readBody(req: IncomingMessage, max = MAX_BODY) {
   const chunks: Buffer[] = []
   let total = 0
   for await (const c of req) {
     total += c.length
-    if (total > MAX_BODY) throw new SyntaxError('body too large')
+    if (total > max) throw new Error('The file is too large')
     chunks.push(c)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -64,7 +75,7 @@ export function createDashboard(d: {
   knowledge: string
   db: Database
   respond: Responder
-  assistant: Pick<Assistant, 'sendAsTeam' | 'forget'>
+  assistant: Pick<Assistant, 'sendAsTeam' | 'forget' | 'file'>
   whatsapp: Pick<WhatsApp, 'state' | 'logout'>
 }) {
   const expected = digest(d.password)
@@ -91,8 +102,8 @@ export function createDashboard(d: {
       if (settings.language !== language) translateTemplates(d.knowledge, language, settings.language)
     },
     'POST /api/send': async (req) => {
-      const { chat, text } = SendBody.parse(await readBody(req))
-      await d.assistant.sendAsTeam(chat, text)
+      const { chat, text, image, recording } = SendBody.parse(await readBody(req, MAX_ATTACHMENT))
+      await d.assistant.sendAsTeam(chat, text, recording ? { voice: await toVoice(recording) } : image)
     },
     'POST /api/pause': async (req) => {
       const { chat } = ChatBody.parse(await readBody(req))
@@ -123,7 +134,7 @@ export function createDashboard(d: {
     res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('content-security-policy',
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
     const [, credential = ''] = (req.headers.authorization ?? '').split(' ')
     const password = Buffer.from(credential, 'base64').toString('utf8').replace(/^[^:]*:/, '')
@@ -142,6 +153,20 @@ export function createDashboard(d: {
       if (page) {
         res.writeHead(200, { 'content-type': page.type })
         return res.end(page.body)
+      }
+      if (req.method === 'GET' && url.pathname === '/api/media') {
+        const id = url.searchParams.get('id') ?? ''
+        const type = d.db.message(id)?.media
+        const data = type && await d.assistant.file(id)
+        if (!data) return sendJson(404, { error: 'Not found' })
+        // Browsers only let people skip through audio that can be asked for in parts.
+        const [, from, to] = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/) ?? []
+        const start = Number(from ?? 0), end = Math.min(to ? Number(to) : Infinity, data.length - 1)
+        const partial = from !== undefined && start <= end
+        res.writeHead(partial ? 206 : 200, {
+          'content-type': type, 'accept-ranges': 'bytes', ...(partial && { 'content-range': `bytes ${start}-${end}/${data.length}` }),
+        })
+        return res.end(partial ? data.subarray(start, end + 1) : data)
       }
       const route = routes[`${req.method} ${url.pathname}`]
       if (!route) return sendJson(404, { error: 'Not found' })

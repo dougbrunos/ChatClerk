@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Message } from '@/lib/api.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { cn } from '@/lib/utils'
@@ -11,7 +11,7 @@ const BUBBLE: Record<Message['author'], string> = {
 }
 
 type Props = Omit<ComponentProps<'div'>, 'children'> & {
-  messages: (Pick<Message, 'author' | 'text'> & { sent_at?: number })[]
+  messages: (Pick<Message, 'author' | 'text'> & Partial<Message>)[]
   footer?: ReactNode
 }
 
@@ -29,7 +29,7 @@ export function MessageList({ messages, footer, ...props }: Props) {
           const previous = messages[i - 1]
           const newDay = dayOf(m.sent_at) !== dayOf(previous?.sent_at)
           return (
-            <Fragment key={i}>
+            <Fragment key={m.id ?? i}>
               {newDay && (
                 <p className="py-3 text-center text-xs font-medium text-muted-foreground">
                   {dayOf(m.sent_at) === dayOf(Date.now()) ? t('Today') : new Date(m.sent_at!).toLocaleDateString(locale, { dateStyle: 'long' })}
@@ -39,7 +39,7 @@ export function MessageList({ messages, footer, ...props }: Props) {
                 <p className={cn('mt-3 px-1 text-xs text-muted-foreground', m.author !== 'customer' && 'self-end')}>{t(AUTHOR[m.author])}</p>
               )}
               <div className={cn('w-fit max-w-[85%] rounded-2xl px-3.5 py-2 leading-relaxed wrap-anywhere whitespace-pre-wrap md:max-w-[75%]', BUBBLE[m.author])}>
-                {media(m.text)}
+                {m.id && m.media ? <Media id={m.id} type={m.media} text={m.text} /> : media(m.text)}
                 {m.sent_at && (
                   <time dateTime={new Date(m.sent_at).toISOString()} className="float-right mt-1.5 ml-3 text-xs tabular-nums opacity-70">
                     {new Date(m.sent_at).toLocaleTimeString(locale, { timeStyle: 'short' })}
@@ -52,5 +52,25 @@ export function MessageList({ messages, footer, ...props }: Props) {
         {footer}
       </div>
     </div>
+  )
+}
+
+/** The image or audio of a message, with its caption or transcription. Falls back to the text when the file is gone. */
+function Media({ id, type, text }: { id: string; type: string; text: string }) {
+  const { t, media } = useText()
+  const [missing, setMissing] = useState(false)
+  if (missing) return media(text)
+  const src = `/api/media?id=${encodeURIComponent(id)}`
+  const caption = text.replace(/^\[[^\]]+\]\s*/, '')
+  return (
+    <>
+      {type.startsWith('audio/')
+        ? <audio controls preload="metadata" src={src} aria-label={t('Voice message')} onError={() => setMissing(true)} className="my-1 h-10 w-64 max-w-full" />
+        // Fixed height, so the conversation doesn't jump when it loads.
+        : <a href={src} target="_blank" rel="noreferrer" className="my-1 block h-56 w-fit max-w-full overflow-hidden rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <img src={src} alt={caption || t('Image')} onError={() => setMissing(true)} className="h-full w-auto max-w-full object-cover" />
+          </a>}
+      {caption}
+    </>
   )
 }

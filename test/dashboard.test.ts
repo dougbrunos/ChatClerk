@@ -14,7 +14,7 @@ const sent: string[][] = []
 const dashboard = createDashboard({
   password: 'sec:ret', knowledge: folder, db,
   respond: async () => ({ reply: 'hi', handoff: false, reason: '' }),
-  assistant: { sendAsTeam: async (chat, text) => { sent.push([chat, text]) }, forget: (chat) => db.forget(chat) },
+  assistant: { sendAsTeam: async (chat, text, file) => { sent.push([chat, text, ...(file ? Object.keys(file) : [])]) }, forget: (chat) => db.forget(chat), file: async (id) => id === 'gone' ? undefined : Buffer.from('0123456789') },
   whatsapp: { state: () => ({ connection: 'qr', qr: 'abc' }), logout: async () => {} },
 })
 let base = ''
@@ -59,6 +59,25 @@ test('sends a reply, but never an empty one', async () => {
   assert.equal((await send('  ')).status, 400)
   assert.equal((await send(' hi ')).status, 200)
   assert.deepEqual(sent, [['55', 'hi']])
+})
+
+test('sends images, but only real ones', async () => {
+  const send = (image: string) => request('/api/send', { method: 'POST', body: JSON.stringify({ chat: '55', text: '', image: { image, thumbnail: '', width: 1, height: 1 } }) })
+  assert.equal((await send(btoa('<svg/>'))).status, 400)
+  assert.equal((await send(Buffer.from('ffd8ff00', 'hex').toString('base64'))).status, 200)
+  assert.deepEqual(sent.at(-1), ['55', '', 'image', 'thumbnail', 'width', 'height'])
+})
+
+test('serves the media of a message, whole or in parts', async () => {
+  db.touch('77', 'j')
+  for (const [id, media] of [['voice', 'audio/ogg'], ['gone', 'image/jpeg'], ['text', '']] as const) db.save({ id, chat: '77', author: 'customer', text: 'x', sent_at: 1, media })
+  const whole = await request('/api/media?id=voice')
+  assert.deepEqual([whole.status, whole.headers.get('content-type'), await whole.text()], [200, 'audio/ogg', '0123456789'])
+  const part = await request('/api/media?id=voice', { headers: { range: 'bytes=2-4' } })
+  assert.deepEqual([part.status, part.headers.get('content-range'), await part.text()], [206, 'bytes 2-4/10', '234'])
+  for (const id of ['gone', 'text', 'other']) assert.equal((await request(`/api/media?id=${id}`)).status, 404)
+  assert.equal((await fetch(`${base}/api/media?id=voice`)).status, 401)
+  db.forget('77')
 })
 
 test('reports usage since a moment, with tests apart from customers', async () => {
@@ -116,8 +135,8 @@ test('reads text, captions and media; ignores reactions', () => {
   assert.equal(textOf({ message: { ephemeralMessage: { message: { extendedTextMessage: { text: 'temporary' } } } } }), 'temporary')
   assert.equal(textOf({ message: { imageMessage: { caption: 'report' } } }), '[image] report')
   assert.equal(textOf({ message: { audioMessage: {} } }), '[audio]')
-  assert.deepEqual(mediaOf({ message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 10 } } }), { type: 'image', mime: 'image/jpeg' })
-  assert.equal(mediaOf({ message: { imageMessage: { mimetype: 'image/heic' } } }), undefined)
-  assert.equal(mediaOf({ message: { audioMessage: { fileLength: 9_000_000 } } }), undefined)
+  assert.equal(mediaOf({ message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 10 } } }), 'image/jpeg')
+  assert.equal(mediaOf({ message: { imageMessage: { mimetype: 'image/svg+xml' } } }), undefined)
+  assert.equal(mediaOf({ message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus', fileLength: 99_000_000 } } }), undefined)
   assert.equal(textOf({ message: { reactionMessage: { text: '👍' } } }), undefined)
 })

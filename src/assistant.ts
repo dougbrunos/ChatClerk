@@ -1,4 +1,5 @@
 import type { Author, Database, Message } from './database.ts'
+import { VOICE, type MediaStore } from './media.ts'
 import type { Transcriber } from './transcribe.ts'
 
 /** `missing` is the question the knowledge doesn't answer, if that was the problem. */
@@ -7,12 +8,12 @@ export type Image = { mime: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/we
 type Turn = Pick<Message, 'author' | 'text'> & { image?: Image }
 /** Without a chat, it is a test from the dashboard. */
 export type Responder = (history: Turn[], chat?: string) => Promise<Reply>
-export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'>; media?: Media }
-/** Downloaded only if the bot is going to reply. */
-export type Media = { type: 'image' | 'audio'; mime: string; load(): Promise<Buffer> }
+export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'>; load?: () => Promise<Buffer> }
+/** What the team attaches in the dashboard. The voice is already in WhatsApp's format. */
+export type Attachment = { image: Buffer; thumbnail: string; width: number; height: number } | { voice: Buffer }
 export type Channel = {
   newId(): string
-  send(jid: string, text: string, id: string): Promise<void>
+  send(jid: string, text: string, id: string, attachment?: Attachment): Promise<void>
   typing(jid: string): Promise<void>
   notify(number: string, text: string, id: string): Promise<void>
 }
@@ -24,6 +25,9 @@ const MAX_AGE = 10 * MINUTE
 const MAX_PER_HOUR = 20
 const MAX_CONCURRENT = 2
 const MAX_IMAGES = 3
+/** Bytes the bot opens. Claude takes images of up to 5 MB once encoded; longer audio takes too long to transcribe. */
+const MAX_OPEN = 3_500_000
+const READABLE = /^image\/(jpeg|png|gif|webp)$/
 
 /** What the team reads. Customers get Claude's reply, in their own language. */
 const TEXTS = {
@@ -50,6 +54,7 @@ export function createAssistant(
   db: Database,
   respond: Responder,
   channel: Channel,
+  store: MediaStore,
   { waitMs = 6000, pauseHours = 12, transcribe }: { waitMs?: number; pauseHours?: number; transcribe?: Transcriber } = {},
 ) {
   const timers = new Map<string, NodeJS.Timeout>()
@@ -58,8 +63,8 @@ export function createAssistant(
   const alerts = new Set<string>()
   const missed = new Set<string>()
   let missedTimer: NodeJS.Timeout | undefined
-  // ponytail: in memory only, so after a restart older images are just "[image]"; save them to disk if that matters.
-  const media = new Map<string, Media>()
+  const downloads = new Map<string, Promise<void>>()
+  const transcribed = new Set<string>() // including the ones with nothing to hear
   let active = 0
 
   const texts = () => TEXTS[db.settings().language]
@@ -122,22 +127,38 @@ export function createAssistant(
     }, waitMs)
   }
 
+  /** Kept even when the bot stays quiet, so the team can see it in the dashboard. */
+  function download(m: Incoming) {
+    downloads.set(m.id, m.load!().then((data) => {
+      if (db.message(m.id)) store.save(m.id, data) // the conversation may have been erased in the meantime
+    }).catch((e) => {
+      console.error('Could not download media:', e)
+      db.dropMedia(m.id)
+    }).finally(() => downloads.delete(m.id)))
+  }
+
+  async function file(id: string) {
+    await downloads.get(id)
+    return store.read(id)
+  }
+
   /** Adds the images, and turns audio into text when there is a transcription service. */
   async function openMedia(history: Message[]): Promise<Turn[]> {
-    const images = history.filter((m) => media.get(m.id)?.type === 'image').slice(-MAX_IMAGES)
+    const received = history.filter((m) => m.author === 'customer' && m.media)
+    const images = received.filter((m) => READABLE.test(m.media!)).slice(-MAX_IMAGES)
+    const audio = received.filter((m) => transcribe && m.media!.startsWith('audio/') && m.text === '[audio]' && !transcribed.has(m.id))
     return Promise.all(history.map(async (m) => {
-      const file = media.get(m.id)
-      if (!file || (file.type === 'image' ? !images.includes(m) : !transcribe)) return m
+      if (!images.includes(m) && !audio.includes(m)) return m
+      const data = await file(m.id)
+      if (!data || data.length > MAX_OPEN) return m
+      if (images.includes(m)) return { ...m, image: { mime: m.media as Image['mime'], data: data.toString('base64') } }
+      transcribed.add(m.id)
       try {
-        const content = await file.load()
-        if (file.type === 'image') return { ...m, image: { mime: file.mime as Image['mime'], data: content.toString('base64') } }
-        const text = `${m.text} ${await transcribe!(content, file.mime)}`.trim().slice(0, 4000)
+        const text = `${m.text} ${await transcribe!(data, m.media!)}`.trim().slice(0, 4000)
         db.setText(m.id, text)
-        media.delete(m.id)
         return { ...m, text }
       } catch (e) {
-        console.error('Could not open media:', e)
-        media.delete(m.id)
+        console.error('Could not transcribe:', e)
         return m
       }
     }))
@@ -197,7 +218,7 @@ export function createAssistant(
 
   return {
     /** A person replies from the dashboard. Trying to send already takes over the conversation. */
-    async sendAsTeam(chat: string, text: string) {
+    async sendAsTeam(chat: string, text: string, attachment?: Attachment) {
       const conversation = db.conversation(chat)
       if (!conversation) throw new Error('Conversation not found')
       clearTimeout(timers.get(chat))
@@ -205,19 +226,28 @@ export function createAssistant(
       db.pause(chat, Math.max(Date.now() + pauseHours * HOUR, conversation.paused_until), '')
       // Save before sending, so the echo is recognized as already stored.
       const id = channel.newId()
-      db.save({ id, chat, author: 'team', text, sent_at: Date.now() })
+      const voice = attachment && 'voice' in attachment
+      db.save({
+        id, chat, author: 'team', sent_at: Date.now(),
+        text: voice ? '[audio]' : attachment ? `[image] ${text}`.trim() : text,
+        media: voice ? VOICE : attachment ? 'image/jpeg' : '',
+      })
       try {
-        await channel.send(conversation.jid, text, id)
+        if (attachment) store.save(id, 'voice' in attachment ? attachment.voice : attachment.image)
+        await channel.send(conversation.jid, text, id, attachment)
       } catch (e) {
         db.remove(id)
+        store.remove(id)
         throw e
       }
     },
+    /** The image or audio of a message, waiting for it if it is still arriving. */
+    file,
     /** Erases everything stored about a conversation. */
     forget(chat: string) {
       clearTimeout(timers.get(chat))
       timers.delete(chat)
-      for (const m of db.history(chat, -1)) media.delete(m.id)
+      for (const m of db.history(chat, -1)) store.remove(m.id)
       db.forget(chat)
     },
     receive(m: Incoming) {
@@ -226,16 +256,13 @@ export function createAssistant(
       if (!serves(m.chat)) return
       db.touch(m.chat, m.jid, m.name)
       if (!db.save(m)) return
+      if (m.load) download(m)
       if (m.author === 'team') {
         clearTimeout(timers.get(m.chat))
         timers.delete(m.chat)
         const until = Math.max(m.sent_at + pauseHours * HOUR, db.conversation(m.chat)!.paused_until)
         db.pause(m.chat, until, '')
         return
-      }
-      if (m.media) {
-        media.set(m.id, m.media)
-        if (media.size > 200) media.delete(media.keys().next().value!)
       }
       if (isPaused(m.chat)) return
       if (Date.now() - m.sent_at > MAX_AGE) return flagMissed(m.chat)

@@ -15,6 +15,7 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 - Goes quiet when someone on your team replies, from the dashboard or the phone.
 - Lists the questions it couldn't answer, so you can add them to Knowledge.
 - Understands images and, with a transcription service, voice messages.
+- Sends text, images and voice messages from the dashboard.
 - Shows what Claude costs, in total and per conversation, with an optional daily limit.
 - Starts turned off, with a test mode for chosen numbers.
 
@@ -40,6 +41,8 @@ docker compose exec chatclerk cat data/password.txt
 ```
 
 ### Without Docker (Node 24 or newer)
+
+To send voice messages from the dashboard, also install [ffmpeg](https://ffmpeg.org/download.html). The Docker image already has it.
 
 ```sh
 npm ci
@@ -100,7 +103,7 @@ File, variable and database names are now in English. On first start ChatClerk r
 
 ## Data and privacy
 
-Everything is stored in `data/` (with Docker, in the `dados` volume): WhatsApp session, conversations and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to Anthropic to generate replies and are kept until you delete them, one by one, from the dashboard. Images are not saved, only passed on. Account for this in your privacy policy (GDPR, LGPD or similar).
+Everything is stored in `data/` (with Docker, in the `dados` volume): WhatsApp session, conversations, with their images and audio, and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to Anthropic to generate replies and are kept until you delete them, one by one, from the dashboard. Images sent from the dashboard lose hidden data, such as where the photo was taken. Account for this in your privacy policy (GDPR, LGPD or similar).
 
 Claude runs with no tools: it can't access files, the terminal or the internet. Even so, treat everything in **Knowledge** as public, since a persistent customer may be able to extract it.
 

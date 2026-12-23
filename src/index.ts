@@ -5,6 +5,7 @@ import { createAssistant } from './assistant.ts'
 import { createResponder } from './claude.ts'
 import { createDashboard } from './dashboard.ts'
 import { openDatabase } from './database.ts'
+import { createMediaStore } from './media.ts'
 import { createTranscriber } from './transcribe.ts'
 import { createWhatsApp } from './whatsapp.ts'
 
@@ -48,10 +49,13 @@ const respond = createResponder(dataDir, process.env.MODEL || 'sonnet', () => db
 const whatsapp = createWhatsApp(join(dataDir, 'whatsapp'), {
   message: (m) => assistant.receive(m),
   connected: () => assistant.resume(),
-  sentText: (id) => db.text(id),
+  sentText: (id) => {
+    const m = db.message(id)
+    return m?.media ? undefined : m?.text
+  },
 })
 const { TRANSCRIPTION_URL, TRANSCRIPTION_KEY, TRANSCRIPTION_MODEL, TRANSCRIPTION_LANGUAGE } = process.env
-const assistant = createAssistant(db, respond, whatsapp.channel, {
+const assistant = createAssistant(db, respond, whatsapp.channel, createMediaStore(join(dataDir, 'media')), {
   transcribe: createTranscriber(TRANSCRIPTION_URL, TRANSCRIPTION_KEY, TRANSCRIPTION_MODEL || undefined, TRANSCRIPTION_LANGUAGE),
 })
 const dashboard = createDashboard({ password: readPassword(), knowledge, db, respond, assistant, whatsapp })

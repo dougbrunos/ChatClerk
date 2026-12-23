@@ -3,6 +3,16 @@ import type { Language } from '../../../src/database.ts'
 
 /** The English text is the key. A text missing here is a type error. */
 const PT = {
+  'Your recording': 'Sua gravação',
+  'Image to send': 'Imagem para enviar',
+  'Remove attachment': 'Remover anexo',
+  'Attach image': 'Anexar imagem',
+  'Recording…': 'Gravando…',
+  'Caption (optional)': 'Legenda (opcional)',
+  'Finish recording': 'Terminar gravação',
+  'Record voice message': 'Gravar mensagem de voz',
+  'Voice message': 'Mensagem de voz',
+  'Image': 'Imagem',
   'Need help': 'Precisam de ajuda',
   'Search conversations': 'Buscar conversas',
   'No conversation found.': 'Nenhuma conversa encontrada.',
@@ -169,6 +179,11 @@ const PT = {
 
 /** Texts that come from the server: errors and the media labels stored in the history. */
 const PT_SERVER: Record<string, string> = {
+  'Could not open the image': 'Não foi possível abrir a imagem',
+  'Allow the microphone in the site settings': 'Permita o microfone nas configurações do site',
+  'Install ffmpeg to send voice messages': 'Instale o ffmpeg para enviar mensagens de voz',
+  'Could not read the recording': 'Não foi possível ler a gravação',
+  'The file is too large': 'O arquivo é grande demais',
   'Use digits only, with country and area code. E.g. 5549999998888':
     'Use só dígitos, com DDI e DDD. Ex.: 5549999998888',
   'Invalid file name': 'Nome de arquivo inválido',

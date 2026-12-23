@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 
 export type Author = 'customer' | 'bot' | 'team'
-export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number }
+/** `media` is the type of the image or audio that came with it, such as "image/jpeg"; empty when there is none. */
+export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number; media?: string }
 type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
 type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
@@ -75,14 +76,19 @@ export function openDatabase(file: string) {
       id INTEGER PRIMARY KEY, question TEXT NOT NULL UNIQUE, times INTEGER NOT NULL DEFAULT 1, asked_at INTEGER NOT NULL);
   `)
 
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'media'").get()) {
+    db.exec("ALTER TABLE messages ADD COLUMN media TEXT NOT NULL DEFAULT ''")
+  }
+
   const q = {
     conversation: db.prepare('SELECT * FROM conversations WHERE chat = ?'),
     touch: db.prepare(`INSERT INTO conversations (chat, jid, name) VALUES (?, ?, ?)
       ON CONFLICT (chat) DO UPDATE SET jid = excluded.jid, name = COALESCE(NULLIF(excluded.name, ''), name)`),
-    save: db.prepare('INSERT OR IGNORE INTO messages (id, chat, author, text, sent_at) VALUES (?, ?, ?, ?, ?)'),
+    save: db.prepare('INSERT OR IGNORE INTO messages (id, chat, author, text, sent_at, media) VALUES (?, ?, ?, ?, ?, ?)'),
     remove: db.prepare('DELETE FROM messages WHERE id = ?'),
     setText: db.prepare('UPDATE messages SET text = ? WHERE id = ?'),
-    text: db.prepare('SELECT text FROM messages WHERE id = ?'),
+    message: db.prepare('SELECT * FROM messages WHERE id = ?'),
+    dropMedia: db.prepare("UPDATE messages SET media = '' WHERE id = ?"),
     history: db.prepare(`SELECT * FROM (SELECT *, rowid AS n FROM messages WHERE chat = ?
       ORDER BY sent_at DESC, n DESC LIMIT ?) ORDER BY sent_at, n`),
     pause: db.prepare('UPDATE conversations SET paused_until = ?, reason = ? WHERE chat = ?'),
@@ -109,10 +115,11 @@ export function openDatabase(file: string) {
     conversation: (chat: string) => q.conversation.get(chat) as Conversation | undefined,
     touch: (chat: string, jid: string, name = '') => void q.touch.run(chat, jid, name),
     /** Returns false when the message already existed. */
-    save: (m: Message) => q.save.run(m.id, m.chat, m.author, m.text, m.sent_at).changes === 1,
+    save: (m: Message) => q.save.run(m.id, m.chat, m.author, m.text, m.sent_at, m.media ?? '').changes === 1,
     remove: (id: string) => void q.remove.run(id),
     setText: (id: string, text: string) => void q.setText.run(text, id),
-    text: (id: string) => (q.text.get(id) as { text: string } | undefined)?.text,
+    message: (id: string) => q.message.get(id) as Message | undefined,
+    dropMedia: (id: string) => void q.dropMedia.run(id),
     history: (chat: string, limit = 30) => q.history.all(chat, limit) as unknown as Message[],
     pause: (chat: string, until: number, reason: string) => void q.pause.run(until, reason, chat),
     repliesSince: (chat: string, since: number) => (q.replies.get(chat, since) as { n: number }).n,

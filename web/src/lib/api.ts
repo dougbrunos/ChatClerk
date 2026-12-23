@@ -1,3 +1,4 @@
+import type { Attachment } from './attachment.ts'
 import type { Reply } from '../../../src/assistant.ts'
 import type { Database, Gap, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
@@ -26,7 +27,11 @@ export const api = {
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
   usage: (since: number) => call<Usage>('GET', `usage?since=${since}`),
   saveSettings: (settings: Settings) => call('PUT', 'settings', settings),
-  send: (chat: string, text: string) => call('POST', 'send', { chat, text }),
+  send(chat: string, text: string, attachment?: Attachment) {
+    if (!attachment) return call('POST', 'send', { chat, text })
+    const { url: _, ...file } = attachment
+    return call('POST', 'send', 'recording' in file ? { chat, text: '', ...file } : { chat, text, image: file })
+  },
   pause: (chat: string) => call('POST', 'pause', { chat }),
   resume: (chat: string) => call('POST', 'resume', { chat }),
   forget: (chat: string) => call('POST', 'forget', { chat }),

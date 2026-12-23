@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, needsHelp, isPaused, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
 import { formatPhone, placeOf } from '@/lib/phone.ts'
+import type { Attachment } from '@/lib/attachment.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 import { cn } from '@/lib/utils'
@@ -30,7 +31,7 @@ const OFF: Status = { text: 'Bot is off', icon: PowerOffIcon, hex: 'bg-muted tex
 export function Conversations({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
   const { t, media, locale } = useText()
   const [chat, setChat] = useState<string>()
-  const [drafts, setDrafts] = useState<Record<string, string>>({}) // one per conversation, so switching never loses text
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({}) // one per conversation, so switching never loses text
   const { conversations, settings, qr } = state
   const [search, setSearch] = useState('')
   const [onlyHelp, setOnlyHelp] = useState(false)
@@ -89,7 +90,7 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
       </section>
       {selected
         ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect}
-            draft={drafts[selected.chat] ?? ''} setDraft={(text) => setDrafts((all) => ({ ...all, [selected.chat]: text }))} />
+            draft={drafts[selected.chat] ?? { text: '' }} setDraft={(change) => setDrafts((all) => ({ ...all, [selected.chat]: { ...(all[selected.chat] ?? { text: '' }), ...change } }))} />
         : qr ? <Connect qr={qr} />
         : <div className="hidden md:block"><Empty title={t('Choose a conversation.')} text={t('You can read the history, reply and take over from the bot.')} /></div>}
     </div>
@@ -126,9 +127,10 @@ function Connect({ qr }: { qr: string }) {
   )
 }
 
+type Draft = { text: string; attachment?: Attachment }
 type ThreadProps = {
   conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean
-  draft: string; setDraft: (text: string) => void
+  draft: Draft; setDraft: (change: Partial<Draft>) => void
 }
 
 function Thread({ conversation: c, status, refresh, close, mustConnect, draft, setDraft }: ThreadProps) {
@@ -153,15 +155,23 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, draft, s
       title: 'Delete this conversation?', description: 'Messages, name and number are erased from ChatClerk for good. The conversation stays on WhatsApp.', action: 'Delete', destructive: true,
     })) return
     await api.forget(c.chat)
-    setDraft('')
+    setDraft({ text: '' })
+    attach()
     await refresh()
   })
+
+  function attach(attachment?: Attachment) {
+    if (draft.attachment) URL.revokeObjectURL(draft.attachment.url)
+    setDraft({ attachment })
+  }
 
   async function send() {
     setSending(true)
     await attempt(async () => {
-      await api.send(c.chat, draft.trim())
-      setDraft('')
+      const { text, attachment } = draft
+      await api.send(c.chat, text.trim(), attachment)
+      if (!attachment || 'image' in attachment) setDraft({ text: '' }) // voice has no caption: the text is still to be sent
+      attach()
     })
     await refresh() // even a failed attempt takes over the conversation
     setSending(false)
@@ -185,7 +195,7 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, draft, s
         </p>
       )}
       <MessageList messages={messages} role="region" aria-label={t('Messages')} />
-      <Composer label={t('Reply to the customer')} value={draft} onChange={setDraft} onSend={send} busy={sending}
+      <Composer label={t('Reply to the customer')} value={draft.text} onChange={(text) => setDraft({ text })} onSend={send} busy={sending} attachment={draft.attachment} onAttach={attach}
         hint={sending ? t('Sending…') : t('When you reply, here or from your phone, the bot stays quiet in this conversation for 12 hours.')} />
     </section>
   )

@@ -15,6 +15,7 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 - Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
 - Lista as perguntas que não soube responder, para você adicionar ao Conhecimento.
 - Entende imagens e, com um serviço de transcrição, áudios.
+- Envia texto, imagens e mensagens de voz pelo painel.
 - Mostra o consumo do Claude, no total e por conversa, com limite diário opcional.
 - Começa desligado e tem modo de teste para números escolhidos.
 
@@ -40,6 +41,8 @@ docker compose exec chatclerk cat data/password.txt
 ```
 
 ### Sem Docker (Node 24 ou mais novo)
+
+Para enviar mensagens de voz pelo painel, instale também o [ffmpeg](https://ffmpeg.org/download.html). A imagem do Docker já vem com ele.
 
 ```sh
 npm ci
@@ -100,7 +103,7 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 
 ## Dados e privacidade
 
-Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens não são guardadas, só repassadas. Considere isso na sua política de privacidade (LGPD).
+Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD).
 
 O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
 

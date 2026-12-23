@@ -13,15 +13,17 @@ function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> 
   const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
   let n = 0
   const failure = { send: false }
+  const files = new Map<string, Buffer>()
+  const store = { save: (id: string, data: Buffer) => void files.set(id, data), read: (id: string) => files.get(id), remove: (id: string) => void files.delete(id) }
   const assistant = createAssistant(db, async (h, chat) => { seen.push(h.map((m) => m.text)); images.push(...h.map((m) => m.image?.data)); chats.push(chat); return think() }, {
     newId: () => `bot-${++n}`,
     async send(_jid, text) { if (failure.send) throw new Error('disconnected'); sent.push(text) },
     async typing() {},
     async notify(_number, text, id) { alerts.push(text); alertIds.push(id) },
-  }, { waitMs: 10, transcribe })
+  }, store, { waitMs: 10, transcribe })
   const receive = (text: string, extra: Partial<Incoming> = {}) => assistant.receive({
     id: `m-${++n}`, chat: CUSTOMER, jid: `${CUSTOMER}@s.whatsapp.net`, name: 'Ana', author: 'customer', text, sent_at: Date.now(), ...extra })
-  return { db, assistant, sent, alerts, alertIds, seen, images, chats, failure, receive }
+  return { files, db, assistant, sent, alerts, alertIds, seen, images, chats, failure, receive }
 }
 const ok = (reply: string): Reply => ({ reply, handoff: false, reason: '' })
 
@@ -229,18 +231,44 @@ test('unanswered questions are kept once, with how often they came up', async ()
   assert.deepEqual(c.db.gaps().map((g) => [g.question, g.times]), [['Do you deliver?', 2]])
 })
 
-test('images reach Claude and audio becomes text; media that fails to open does not stop the reply', async () => {
-  const media = (type: 'image' | 'audio', content?: string) => ({ media: {
-    type, mime: type === 'image' ? 'image/jpeg' : 'audio/ogg', load: async () => { if (!content) throw new Error('gone'); return Buffer.from(content) } } })
+test('images reach Claude and audio becomes text; media that fails to arrive does not stop the reply', async () => {
+  const media = (type: string, content?: string) => ({ media: type, load: async () => { if (!content) throw new Error('gone'); return Buffer.from(content) } })
   const c = scenario({}, undefined, async () => 'how much is it?')
   const original = console.error; console.error = () => {}
-  c.receive('[image]', media('image', 'photo')); c.receive('[image]', media('image')); c.receive('[audio]', media('audio', 'voice'))
+  c.receive('[image]', media('image/jpeg', 'photo')); c.receive('[image]', media('image/jpeg')); c.receive('[audio]', media('audio/ogg', 'voice'))
   await sleep(40)
   console.error = original
   assert.deepEqual(c.images, [Buffer.from('photo').toString('base64'), undefined, undefined])
-  assert.deepEqual(c.db.history(CUSTOMER).map((m) => m.text), ['[image]', '[image]', '[audio] how much is it?', 'Hello!'])
+  assert.deepEqual(c.db.history(CUSTOMER).map((m) => [m.text, m.media]),
+    [['[image]', 'image/jpeg'], ['[image]', ''], ['[audio] how much is it?', 'audio/ogg'], ['Hello!', '']])
   const without = scenario()
-  without.receive('[audio]', media('audio', 'voice'))
+  without.receive('[audio]', media('audio/ogg', 'voice'))
   await sleep(40)
   assert.deepEqual(without.seen, [['[audio]']])
+})
+
+test('media is kept while the team is handling it, and erased with the conversation', async () => {
+  const c = scenario()
+  c.receive('Hi, this is Bia', { author: 'team' })
+  c.receive('[image]', { id: 'slow', media: 'image/jpeg', load: async () => { await sleep(20); return Buffer.from('photo') } })
+  assert.equal(String(await c.assistant.file('slow')), 'photo') // waits for the download
+  c.receive('[image]', { id: 'late', media: 'image/jpeg', load: async () => { await sleep(20); return Buffer.from('photo') } })
+  c.assistant.forget(CUSTOMER)
+  await sleep(40)
+  assert.equal(c.files.size, 0)
+})
+
+test('the team sends images and voice; a failure leaves nothing behind', async () => {
+  const c = scenario()
+  c.db.touch(CUSTOMER, 'j')
+  const image = { image: Buffer.from('photo'), thumbnail: '', width: 1, height: 1 }
+  await c.assistant.sendAsTeam(CUSTOMER, 'look', image)
+  await c.assistant.sendAsTeam(CUSTOMER, '', { voice: Buffer.from('voice') })
+  const saved = c.db.history(CUSTOMER)
+  assert.deepEqual(saved.map((m) => [m.author, m.text, m.media]), [['team', '[image] look', 'image/jpeg'], ['team', '[audio]', 'audio/ogg; codecs=opus']])
+  assert.deepEqual(saved.map((m) => String(c.files.get(m.id))), ['photo', 'voice'])
+  assert.deepEqual(c.sent, ['look', ''])
+  c.failure.send = true
+  await assert.rejects(c.assistant.sendAsTeam(CUSTOMER, '', image))
+  assert.deepEqual([c.db.history(CUSTOMER).length, c.files.size], [2, 2])
 })
