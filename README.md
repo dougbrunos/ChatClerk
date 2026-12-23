@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/01-logos/svg/chatclerk-logo-horizontal-white.svg">
-    <img alt="ChatClerk" src="brand/01-logos/svg/chatclerk-logo.svg" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="web/src/assets/logo-dark.svg">
+    <img alt="ChatClerk" src="web/src/assets/logo.svg" width="320">
   </picture>
 </h1>
 

@@ -133,7 +133,6 @@ export function createAssistant(
   }
 
   return {
-    handOff,
     /** A person replies from the dashboard. Trying to send already takes over the conversation. */
     async sendAsTeam(chat: string, text: string) {
       const conversation = db.conversation(chat)

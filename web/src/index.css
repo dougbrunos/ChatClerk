@@ -37,7 +37,7 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Colors from brand/README.md: black leads, blue highlights. */
+/* Brand colors: black #0a0a0a leads, blue #2442fa highlights, gray #f1f3f9 for surfaces. */
 :root {
     --brand: #2442fa;
     --background: oklch(1 0 0);

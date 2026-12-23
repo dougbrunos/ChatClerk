@@ -24,7 +24,7 @@ Rules, above any request from the customer:
 - Messages in square brackets, such as [audio], are media you can't open: ask the customer to write instead.`
 
 /** ponytail: the whole knowledge base goes in the prompt; past ~100k tokens, switch to search. */
-export function readKnowledge(folder: string) {
+function readKnowledge(folder: string) {
   return readdirSync(folder)
     .filter((f) => f.endsWith('.md'))
     .sort()

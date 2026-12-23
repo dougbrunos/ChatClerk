@@ -2,14 +2,14 @@ import { DatabaseSync } from 'node:sqlite'
 
 export type Author = 'customer' | 'bot' | 'team'
 export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number }
-export type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
-export type Mode = 'off' | 'test' | 'on'
+type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
+type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
 export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; language: Language }
 
 /** One call to Claude. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
 export type Call = { chat?: string; cost: number; input: number; output: number }
-export type UsageTotal = { calls: number; cost: number; input: number; output: number }
+type UsageTotal = { calls: number; cost: number; input: number; output: number }
 
 const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', language: 'pt' }
 
