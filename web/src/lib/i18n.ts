@@ -1,0 +1,124 @@
+import { createContext, useContext } from 'react'
+import type { Language } from '../../../src/database.ts'
+
+/** The English text is the key. A text missing here is a type error. */
+const PT = {
+  'Loading…': 'Carregando…',
+  'Conversations': 'Conversas',
+  'Test': 'Testar',
+  'Knowledge': 'Conhecimento',
+  'Settings': 'Ajustes',
+  'Connect WhatsApp': 'Conecte o WhatsApp',
+  'On your phone: WhatsApp › Linked devices › Link a device. Use a separate number, never your company\'s main one.':
+    'No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho. Use um número separado, nunca o principal da empresa.',
+  'QR code to connect WhatsApp': 'QR Code para conectar o WhatsApp',
+  'Choose a conversation.': 'Escolha uma conversa.',
+  'Messages': 'Mensagens',
+  'To reply, use WhatsApp on your phone. The bot stays quiet in that conversation for 12 hours.':
+    'Para responder, use o WhatsApp no celular. O robô se cala nessa conversa por 12 horas.',
+  'Chat with the bot without using WhatsApp': 'Converse com o robô sem usar o WhatsApp',
+  'Customer message': 'Mensagem do cliente',
+  'Send': 'Enviar',
+  'Start over': 'Recomeçar',
+  'Replying…': 'Respondendo…',
+  'What the bot knows': 'O que o robô sabe',
+  'File': 'Arquivo',
+  'New file': 'Novo arquivo',
+  'Content': 'Conteúdo',
+  'The bot only answers from what is written here. Changes apply from the next message.':
+    'O robô só responde com o que está escrito aqui. Vale a partir da próxima mensagem.',
+  'Save file': 'Salvar arquivo',
+  'Bot': 'Robô',
+  'Customer': 'Cliente',
+  'Team': 'Equipe',
+  'Off: replies to no one': 'Desligado: não responde ninguém',
+  'Test: only the numbers below': 'Teste: só os números abaixo',
+  'On: replies to all individual conversations': 'Ligado: responde todas as conversas individuais',
+  'Test numbers': 'Números de teste',
+  'One per line, with country and area code. E.g. 5549999998888':
+    'Um por linha, com DDI e DDD. Ex.: 5549999998888',
+  'Number that receives alerts': 'Número que recebe os avisos',
+  'Gets a message when someone needs assistance. The bot does not reply to this number, except in test mode if it is on the list.':
+    'Recebe uma mensagem quando alguém precisa de atendimento. O robô não responde a esse número, exceto no modo teste, se ele estiver na lista.',
+  'Save settings': 'Salvar ajustes',
+  'Disconnect WhatsApp': 'Desconectar WhatsApp',
+  'Bot is off': 'Robô desligado',
+  'Bot is handling it': 'Robô atendendo',
+  'Needs assistance': 'Precisa de atendimento',
+  'Team is handling it': 'Equipe atendendo',
+  'bot off': 'robô desligado',
+  'bot in test mode': 'robô em teste',
+  'bot on': 'robô ligado',
+  'Connecting to WhatsApp…': 'Conectando ao WhatsApp…',
+  'WhatsApp not connected': 'WhatsApp não conectado',
+  'Session open elsewhere. Close the other one and restart ChatClerk':
+    'Sessão aberta em outro lugar. Feche a outra e reinicie o ChatClerk',
+  'The bot is off. In Settings, choose Test or On.': 'O robô está desligado. Em Ajustes, escolha Teste ou Ligado.',
+  'In test mode, only messages sent by the test numbers to the connected number appear here.':
+    'No modo teste, só aparecem as mensagens que os números de teste enviarem para o número conectado.',
+  'Messages that arrive from now on appear here.': 'As mensagens que chegarem a partir de agora aparecem aqui.',
+  'Return to bot': 'Devolver ao robô',
+  'Take over conversation': 'Assumir conversa',
+  'Discard unsaved changes?': 'Descartar as mudanças não salvas?',
+  'File saved.': 'Arquivo salvo.',
+  'Settings saved.': 'Ajustes salvos.',
+  'Cannot reach ChatClerk. Is it running?': 'Sem contato com o ChatClerk. Ele está rodando?',
+  'Connected': 'Conectado',
+  'No conversations yet.': 'Nenhuma conversa ainda.',
+  'Reason': 'Motivo',
+  'Would call the team': 'Chamaria a equipe',
+  'Something went wrong': 'Não deu certo',
+  'Cancel': 'Cancelar',
+  'Turn the bot on for everyone?': 'Ligar o robô para todos?',
+  'It will reply to all individual conversations on this number.':
+    'Ele vai responder a todas as conversas individuais deste número.',
+  'Turn on': 'Ligar',
+  'Disconnect this number?': 'Desconectar este número?',
+  'You will need to scan the QR code again.': 'Será preciso ler o QR Code de novo.',
+  'Disconnect': 'Desconectar',
+  'What you typed will be lost.': 'O que você digitou será perdido.',
+  'Discard': 'Descartar',
+  'File name': 'Nome do arquivo',
+  'Letters, numbers, hyphens and underscores. E.g. prices': 'Letras, números, hífen e sublinhado. Ex.: precos',
+  'Create file': 'Criar arquivo',
+  'Language': 'Idioma',
+  'Write a message as if you were a customer.': 'Escreva uma mensagem como se fosse um cliente.',
+}
+
+/** Texts that come from the server: errors and the media labels stored in the history. */
+const PT_SERVER: Record<string, string> = {
+  'Use digits only, with country and area code. E.g. 5549999998888':
+    'Use só dígitos, com DDI e DDD. Ex.: 5549999998888',
+  'Invalid file name': 'Nome de arquivo inválido',
+  'Invalid data': 'Dados inválidos',
+  'Invalid JSON': 'JSON inválido',
+  'Not found': 'Não encontrado',
+  'Wrong password': 'Senha incorreta',
+  'Internal error': 'Erro interno',
+  'WhatsApp disconnected': 'WhatsApp desconectado',
+  'Claude finished without a reply': 'Claude terminou sem resposta',
+  '[audio]': '[áudio]',
+  '[sticker]': '[figurinha]',
+  '[location]': '[localização]',
+  '[contact]': '[contato]',
+  '[contacts]': '[contatos]',
+  '[image]': '[imagem]',
+  '[video]': '[vídeo]',
+  '[document]': '[documento]',
+}
+
+export type Text = keyof typeof PT
+
+export const LanguageContext = createContext<Language>('pt')
+
+export function useText() {
+  const language = useContext(LanguageContext)
+  return {
+    language,
+    locale: language === 'pt' ? 'pt-BR' : 'en',
+    t: (text: Text): string => (language === 'pt' ? PT[text] : text),
+    fromServer: (text: string) => (language === 'pt' && PT_SERVER[text]) || text,
+    /** Translates only the leading label, as in "[image] caption": the rest was written by people. */
+    media: (text: string) => text.replace(/^\[[^\]]+\]/, (label) => (language === 'pt' && PT_SERVER[label]) || label),
+  }
+}

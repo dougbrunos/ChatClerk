@@ -83,12 +83,15 @@ npm test
 npm run check
 ```
 
+With ChatClerk running, `npm run dev` serves the dashboard with live reload. Add shadcn/ui components with `npx shadcn@latest add <name> -c web`.
+
 | File | Role |
 |---|---|
 | `src/assistant.ts` | Rules: when to reply, stay quiet and hand off |
 | `src/claude.ts` | Prompt and Claude call |
 | `src/whatsapp.ts` | WhatsApp connection (Baileys) |
-| `src/dashboard.ts`, `public/index.html` | Dashboard |
+| `src/dashboard.ts` | Dashboard server |
+| `web/` | Dashboard (React, Tailwind, shadcn/ui) |
 | `src/database.ts` | SQLite |
 
 ## License

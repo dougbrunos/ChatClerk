@@ -8,7 +8,15 @@ import type { Responder } from './assistant.ts'
 import type { Database, Language } from './database.ts'
 import type { WhatsApp } from './whatsapp.ts'
 
-const HTML = readFileSync(new URL('../public/index.html', import.meta.url))
+// Built by `npm run build`. Read once: only these files can ever be served.
+const DIST = new URL('../dist/', import.meta.url)
+const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' }
+const PAGES = new Map([
+  ['/', { type: 'text/html; charset=utf-8', body: readFileSync(new URL('index.html', DIST)) }],
+  ...readdirSync(new URL('assets/', DIST)).map((name) => [`/assets/${name}`, {
+    type: TYPES[name.split('.').at(-1)!] ?? 'application/octet-stream', body: readFileSync(new URL(`assets/${name}`, DIST)),
+  }] as const),
+])
 const MAX_BODY = 1_000_000
 
 const phone = z.string().regex(/^\d{10,15}$/, 'Use digits only, with country and area code. E.g. 5549999998888')
@@ -99,7 +107,7 @@ export function createDashboard(d: {
     res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('content-security-policy',
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
     const [, credential = ''] = (req.headers.authorization ?? '').split(' ')
     const password = Buffer.from(credential, 'base64').toString('utf8').replace(/^[^:]*:/, '')
@@ -114,9 +122,10 @@ export function createDashboard(d: {
 
     try {
       const url = new URL(req.url ?? '/', 'http://dashboard')
-      if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-        return res.end(HTML)
+      const page = req.method === 'GET' && PAGES.get(url.pathname)
+      if (page) {
+        res.writeHead(200, { 'content-type': page.type })
+        return res.end(page.body)
       }
       const route = routes[`${req.method} ${url.pathname}`]
       if (!route) return sendJson(404, { error: 'Not found' })

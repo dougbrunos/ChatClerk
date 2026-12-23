@@ -83,12 +83,15 @@ npm test
 npm run check
 ```
 
+Com o ChatClerk rodando, `npm run dev` abre o painel com recarga automática. Para adicionar componentes do shadcn/ui, use `npx shadcn@latest add <nome> -c web`.
+
 | Arquivo | Papel |
 |---|---|
 | `src/assistant.ts` | Regras: quando responder, calar e transferir |
 | `src/claude.ts` | Prompt e chamada ao Claude |
 | `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
-| `src/dashboard.ts`, `public/index.html` | Painel |
+| `src/dashboard.ts` | Servidor do painel |
+| `web/` | Painel (React, Tailwind, shadcn/ui) |
 | `src/database.ts` | SQLite |
 
 ## Licença

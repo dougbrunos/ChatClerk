@@ -68,16 +68,17 @@ test('changing the language translates only unedited starter files', async () =>
   assert.equal(readFileSync(join(folder, 'instructions.md'), 'utf8'), template('en', 'instructions.md'))
 })
 
-test('every dashboard text has a Portuguese translation', () => {
-  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
-  const PT = new Function(`return ${html.match(/const PT = (\{[\s\S]*?\n\})/)![1]}`)() as Record<string, string>
-  const body = html.slice(html.indexOf('<body>'), html.indexOf('<script>'))
-  const texts = [
-    ...body.matchAll(/>([^<]+)</g), ...body.matchAll(/(?:aria-label|alt)="([^"]+)"/g), ...html.matchAll(/\bt\('([^']+)'\)/g),
-  ].map((m) => m[1]!).filter((s) => s.trim())
-  const same = ['ChatClerk', 'Português', 'English', 'Idioma / Language']
-  assert.ok(texts.length > 60)
-  assert.deepEqual(texts.filter((s) => !PT[s] && !same.includes(s)), [])
+test('serves the built page and its files, and nothing else', async () => {
+  const html = await (await request('/')).text()
+  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!)
+  assert.ok(files.length >= 2)
+  for (const f of files) {
+    const r = await request(f)
+    assert.equal(r.status, 200, f)
+    assert.match(r.headers.get('content-type')!, f.endsWith('.js') ? /javascript/ : /css/)
+    assert.equal((await fetch(base + f)).status, 401)
+  }
+  assert.equal((await request('/assets/..%2f..%2fpackage.json')).status, 404)
 })
 
 test('reads text, captions and media; ignores reactions', () => {
