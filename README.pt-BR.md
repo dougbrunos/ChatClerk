@@ -11,7 +11,8 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 
 - Conecta por QR Code, como o WhatsApp Web.
 - Responde só com base no que você escreve no painel.
-- Avisa a equipe quando falta informação ou o cliente pede uma pessoa, escolhendo quem avisar pelo assunto.
+- Avisa a equipe quando falta informação ou o cliente pede uma pessoa, escolhendo quem avisar pelo grupo.
+- Organiza as conversas em grupos, como unidades ou setores, para cada pessoa ver primeiro as suas.
 - Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
 - Lista as perguntas que não soube responder, para você adicionar ao Conhecimento.
 - Entende imagens e, com um serviço de transcrição, áudios.
@@ -58,7 +59,7 @@ Abra <http://localhost:3333>, entre como `admin` e use a senha que você escolhe
 2. Em **Testar**, converse com ele sem usar o WhatsApp.
 3. Leia o QR Code no celular.
 4. Em **Ajustes**, comece no modo **Em teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
-5. Em **Equipe**, cadastre os contatos que recebem avisos e os assuntos de cada um. Nomes e assuntos vão para a IA; os números, não.
+5. Em **Equipe**, crie grupos para suas unidades ou setores, dizendo quando usar cada um e quem recebe os avisos. O robô organiza as conversas neles. Nomes e descrições vão para a IA; os números dos grupos, não.
 6. Também em **Equipe**, dê acesso a quem vai usar o painel.
 7. Em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
 

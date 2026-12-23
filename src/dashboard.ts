@@ -27,8 +27,12 @@ const SettingsBody = z.object({
   mode: z.enum(['off', 'test', 'on']),
   testNumbers: z.array(phone).max(50),
   teamNumber: z.union([phone, z.literal('')]),
-  contacts: z.array(z.object({ name: z.string().trim().min(1).max(60), number: phone, topics: z.string().trim().min(1).max(300) })).max(20)
-    .refine((all) => new Set(all.map((c) => c.name.toLowerCase())).size === all.length, 'Give each contact a different name'),
+  groups: z.array(z.object({
+    id: z.number().int().positive(), name: z.string().trim().min(1).max(60), number: z.union([phone, z.literal('')]),
+    topics: z.string().trim().min(1).max(300), members: z.array(z.number().int().positive()).max(200),
+  })).max(30)
+    .refine((all) => new Set(all.map((g) => g.name.toLowerCase())).size === all.length, 'Give each group a different name')
+    .refine((all) => new Set(all.map((g) => g.id)).size === all.length, 'Invalid data'),
   language: z.enum(['pt', 'en']),
   dailyLimit: z.number().min(0).max(100_000),
 })
@@ -79,7 +83,7 @@ function translateTemplates(knowledge: string, from: Language, to: Language) {
 }
 
 /** What agents may use. Everything else, including what is added later, is for administrators. */
-const FOR_AGENTS = new Set(['GET /api/state', 'GET /api/messages', 'GET /api/media', 'POST /api/send', 'POST /api/pause', 'POST /api/resume'])
+const FOR_AGENTS = new Set(['GET /api/state', 'GET /api/messages', 'GET /api/media', 'POST /api/send', 'POST /api/pause', 'POST /api/resume', 'POST /api/group'])
 const COOKIE = 'chatclerk_session'
 
 export function createDashboard(d: {
@@ -97,7 +101,7 @@ export function createDashboard(d: {
       const { qr, ...state } = d.whatsapp.state()
       const settings = d.db.settings()
       if (account.role === 'agent') {
-        return { ...state, account, settings: { ...settings, testNumbers: [], teamNumber: '', contacts: [] }, geminiKey: false, conversations: d.db.list() }
+        return { ...state, account, settings: { ...settings, testNumbers: [], teamNumber: '', groups: settings.groups.map((g) => ({ ...g, number: '' })) }, geminiKey: false, conversations: d.db.list() }
       }
       return {
         ...state,
@@ -126,13 +130,18 @@ export function createDashboard(d: {
     },
     'POST /api/send': async (req, _url, account) => {
       const { chat, text, image, recording } = SendBody.parse(await readBody(req, MAX_ATTACHMENT))
-      await d.assistant.sendAsTeam(chat, text, recording ? { voice: await toVoice(recording) } : image, account.name)
+      await d.assistant.sendAsTeam(chat, text, recording ? { voice: await toVoice(recording) } : image, account)
     },
-    'POST /api/pause': async (req) => {
+    'POST /api/pause': async (req, _url, account) => {
       const { chat } = ChatBody.parse(await readBody(req))
-      d.db.pause(chat, Date.now() + 12 * 3_600_000, '')
+      d.db.pause(chat, Date.now() + 12 * 3_600_000, '', account.id)
     },
     'POST /api/resume': async (req) => d.db.pause(ChatBody.parse(await readBody(req)).chat, 0, ''),
+    'POST /api/group': async (req) => {
+      const { chat, group } = ChatBody.extend({ group: z.number().int() }).parse(await readBody(req))
+      if (group && !d.db.settings().groups.some((g) => g.id === group)) throw new HttpError(400, 'Invalid data')
+      d.db.setGroup(chat, group, true)
+    },
     'POST /api/forget': async (req) => d.assistant.forget(ChatBody.parse(await readBody(req)).chat),
     'GET /api/gaps': () => d.db.gaps(),
     'DELETE /api/gap': async (req) => d.db.removeGap(Id.parse(await readBody(req)).id),

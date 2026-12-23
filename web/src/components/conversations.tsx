@@ -7,7 +7,8 @@ import { Hex } from '@/components/hex.tsx'
 import { MessageList } from '@/components/message-list.tsx'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api, needsHelp, isPaused, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { api, groupOf, isMember, isMine, needsHelp, isPaused, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
 import { formatPhone, placeOf } from '@/lib/phone.ts'
 import type { Attachment } from '@/lib/attachment.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
@@ -22,6 +23,7 @@ const EMPTY: Record<Settings['mode'], Text> = {
 const STEPS: Text[] = ['Open WhatsApp on the phone', 'Tap Linked devices, then Link a device', 'Point the phone at this code']
 
 /** Who is handling the conversation sets the color of its hexagon. */
+const VIEWS = [['mine', 'Mine'], ['none', 'No group'], ['all', 'All']] as const
 type Status = { text: Text; icon: LucideIcon; hex: string; line?: string }
 const HELP: Status = { text: 'Needs assistance', icon: TriangleAlertIcon, hex: 'bg-destructive dark:text-black', line: 'font-medium text-destructive' }
 const TEAM: Status = { text: 'Team is handling it', icon: HeadsetIcon, hex: 'bg-primary text-primary-foreground' }
@@ -35,11 +37,14 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
   const { conversations, settings, qr } = state
   const [search, setSearch] = useState('')
   const [onlyHelp, setOnlyHelp] = useState(false)
+  const { groups } = settings
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>(() => isMember(state) ? 'mine' : 'all')
+  const inView = (c: Conversation, id: typeof view) => !groups.length || id === 'all' || (id === 'mine' ? isMine(c, state) : !groupOf(c, state))
   const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   const digits = /^[\d\s()+-]+$/.test(search) ? search.replace(/\D/g, '') : ''
   // ponytail: looks at names, numbers and last messages of the 200 latest; search the database if people need the whole history.
-  const shown = conversations.filter((c) => (!onlyHelp || needsHelp(c)) &&
-    (plain(`${c.name} ${media(c.last_text)}`).includes(plain(search.trim())) || (!!digits && `${c.chat} ${formatPhone(c.chat).replace(/\D/g, '')}`.includes(digits))))
+  const shown = conversations.filter((c) => inView(c, view) && (!onlyHelp || needsHelp(c)) &&
+    (plain(`${c.name} ${media(c.last_text)} ${groupOf(c, state)?.name ?? ''}`).includes(plain(search.trim())) || (!!digits && `${c.chat} ${formatPhone(c.chat).replace(/\D/g, '')}`.includes(digits))))
   const selected = conversations.find((c) => c.chat === chat)
   const mustConnect = !!qr
   useEffect(() => { if (mustConnect) setChat(undefined) }, [mustConnect]) // makes room for the code
@@ -65,6 +70,16 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
           <SearchIcon aria-hidden className="absolute top-5.5 left-6 size-4 text-muted-foreground" />
           <Input type="search" className="h-9 pl-9" aria-label={t('Search conversations')} placeholder={t('Search conversations')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {groups.length > 0 && (
+          <div role="group" aria-label={t('Show')} className="flex shrink-0 gap-1 px-3 pt-2">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+                className="flex flex-auto items-center justify-center gap-1.5 rounded-lg px-2 whitespace-nowrap py-1.5 text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground">
+                {t(label)}<span className="text-xs tabular-nums">{conversations.filter((c) => inView(c, id)).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {!shown.length && <p role="status" className="p-6 text-center text-muted-foreground">{t('No conversation found.')}</p>}
         <ul aria-label={t('Conversations')} className="min-h-0 flex-1 overflow-y-auto p-2">
           {shown.map((c) => {
@@ -79,8 +94,14 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
                       <span className="min-w-0 flex-1 truncate font-medium">{c.name || formatPhone(c.chat)}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">{when(c.sent_at)}</span>
                     </span>
+                    <span className="truncate text-xs text-muted-foreground empty:hidden">
+                      {groupOf(c, state) && <span className="font-medium text-foreground">{groupOf(c, state)!.name}{placeOf(c.chat, locale, true) && ' · '}</span>}{placeOf(c.chat, locale, true)}
+                    </span>
                     <span className="truncate text-muted-foreground">{media(c.last_text)}</span>
-                    <span className={cn('flex items-center gap-1 text-xs text-muted-foreground', status.line)}><status.icon aria-hidden className="size-3.5" />{t(status.text)}</span>
+                    <span className={cn('flex items-center gap-1 text-xs text-muted-foreground', status.line)}>
+                      <status.icon aria-hidden className="size-3.5 shrink-0" />
+                      <span className="truncate">{status === TEAM && c.handler_name ? `${c.handler_name} ${t('is handling it')}` : t(status.text)}</span>
+                    </span>
                   </span>
                 </button>
               </li>
@@ -89,7 +110,7 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
         </ul>
       </section>
       {selected
-        ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect} canDelete={state.account.role === 'admin'}
+        ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect} canDelete={state.account.role === 'admin'} groups={groups}
             draft={drafts[selected.chat] ?? { text: '' }} setDraft={(change) => setDrafts((all) => ({ ...all, [selected.chat]: { ...(all[selected.chat] ?? { text: '' }), ...change } }))} />
         : qr ? <Connect qr={qr} />
         : <div className="hidden md:block"><Empty title={t('Choose a conversation.')} text={t('You can read the history, reply and take over from the bot.')} /></div>}
@@ -129,11 +150,11 @@ function Connect({ qr }: { qr: string }) {
 
 type Draft = { text: string; attachment?: Attachment }
 type ThreadProps = {
-  conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean; canDelete: boolean
+  conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean; canDelete: boolean; groups: Settings['groups']
   draft: Draft; setDraft: (change: Partial<Draft>) => void
 }
 
-function Thread({ conversation: c, status, refresh, close, mustConnect, canDelete, draft, setDraft }: ThreadProps) {
+function Thread({ conversation: c, status, refresh, close, mustConnect, canDelete, groups, draft, setDraft }: ThreadProps) {
   const { t, locale } = useText()
   const attempt = useAttempt()
   const confirm = useConfirm()
@@ -189,6 +210,19 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, canDelet
           {withTeam ? t('Return to bot') : t('Take over')}
         </Button>
       </Bar>
+      {groups.length > 0 && (
+        <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-muted-foreground md:px-6">
+          <label htmlFor="group">{t('Group')}</label>
+          <Select value={String(groups.some((g) => g.id === c.group_id) ? c.group_id : 0)} onValueChange={(id) => attempt(async () => { await api.setGroup(c.chat, Number(id)); await refresh() })}>
+            <SelectTrigger id="group" size="sm" className="max-w-60 text-foreground"><SelectValue /></SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="0">{t('No group')}</SelectItem>
+              {groups.map((g) => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {status === TEAM && c.handler_name && <span className="min-w-0 truncate">{c.handler_name} {t('is handling it')}</span>}
+        </div>
+      )}
       {needsHelp(c) && (
         <p className="flex shrink-0 gap-2 border-b bg-destructive/10 px-4 py-2.5 text-destructive md:px-6">
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" /><span><strong className="font-semibold">{t('Needs assistance')}:</strong> {c.reason}</span>

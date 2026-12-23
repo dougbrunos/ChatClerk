@@ -1,15 +1,22 @@
 import type { Attachment } from './attachment.ts'
 import type { Reply } from '../../../src/assistant.ts'
-import type { Account, Contact, Database, Gap, Message, Settings } from '../../../src/database.ts'
+import type { Account, Database, Gap, Group, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
 export { MODELS, isGemini } from '../../../src/models.ts'
-export type { Account, Contact, Gap, Message, Settings }
+export type { Account, Gap, Group, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export const isPaused = (c: Conversation) => c.paused_until > Date.now()
 /** Until someone replies or returns it to the bot, even if the pause has ended. */
 export const needsHelp = (c: Conversation) => !!c.reason
 export type State = WhatsAppState & { account: Account; settings: Settings; geminiKey: boolean; conversations: Conversation[] }
+export const groupOf = (c: Conversation, state: State) => state.settings.groups.find((g) => g.id === c.group_id)
+export const isMember = (state: State) => state.settings.groups.some((g) => g.members.includes(state.account.id))
+/** In one of my groups, or I took it over. */
+export const isMine = (c: Conversation, state: State) =>
+  !!groupOf(c, state)?.members.includes(state.account.id) || (!!c.handler && c.handler === state.account.id && isPaused(c))
+/** Worth alerting me: mine, or nobody's in particular. People in no group hear about everything. */
+export const concernsMe = (c: Conversation, state: State) => !isMember(state) || isMine(c, state) || !groupOf(c, state)?.members.length
 export type Usage = ReturnType<Database['usageSince']> & { model: string; apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }
 export type RehearsalMessage = { author: 'customer' | 'bot'; text: string }
@@ -44,6 +51,7 @@ export const api = {
   },
   pause: (chat: string) => call('POST', 'pause', { chat }),
   resume: (chat: string) => call('POST', 'resume', { chat }),
+  setGroup: (chat: string, group: number) => call('POST', 'group', { chat, group }),
   forget: (chat: string) => call('POST', 'forget', { chat }),
   gaps: () => call<Gap[]>('GET', 'gaps'),
   removeGap: (id: number) => call('DELETE', 'gap', { id }),

@@ -5,13 +5,14 @@ export type Author = 'customer' | 'bot' | 'team'
 export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number; media?: string; sender?: string }
 /** Someone who can open the dashboard, with the username. Customers see the name. Agents only handle conversations. */
 export type Account = { id: number; username: string; name: string; role: 'admin' | 'agent' }
-type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
+/** `group_id` is 0 without a group; `group_fixed` is 1 when a person chose it. `handler` is the account that took over, while paused. */
+type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string; group_id: number; group_fixed: number; handler: number }
 type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
-/** Someone on the team, and the subjects they handle in the owner's words. */
-export type Contact = { name: string; number: string; topics: string }
-/** `teamNumber` gets the alerts that suit none of the `contacts`. `dailyLimit` is in US dollars; 0 means no limit. */
-export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; contacts: Contact[]; language: Language; dailyLimit: number; model: string }
+/** Sorts conversations by unit, department or whatever suits the company. `topics` tells the AI when to use it, `number` gets its alerts and `members` are accounts. */
+export type Group = { id: number; name: string; number: string; topics: string; members: number[] }
+/** `teamNumber` gets the alerts of conversations whose group has no number. `dailyLimit` is in US dollars; 0 means no limit. */
+export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; groups: Group[]; language: Language; dailyLimit: number; model: string }
 
 /** One call to the AI. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
 export type Call = { chat?: string; model: string; cost: number; input: number; output: number }
@@ -19,7 +20,7 @@ export type Call = { chat?: string; model: string; cost: number; input: number; 
 export type Gap = { id: number; question: string; times: number; asked_at: number }
 type UsageTotal = { calls: number; cost: number; input: number; output: number }
 
-const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', contacts: [], language: 'en', dailyLimit: 0, model: 'sonnet' }
+const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', groups: [], language: 'en', dailyLimit: 0, model: 'sonnet' }
 
 const ACCOUNTS = `CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password TEXT NOT NULL);`
@@ -84,6 +85,15 @@ function addUsernames(db: DatabaseSync) {
   }
 }
 
+/** Groups began as a list of contacts to alert. */
+function groupsFromContacts(db: DatabaseSync) {
+  const row = db.prepare('SELECT value FROM settings WHERE id = 1').get() as { value: string } | undefined
+  const { contacts, ...settings } = JSON.parse(row?.value ?? '{}') as { contacts?: Omit<Group, 'id' | 'members'>[] }
+  if (!contacts) return
+  const groups = contacts.map((c, i): Group => ({ ...c, id: i + 1, members: [] }))
+  db.prepare('UPDATE settings SET value = ? WHERE id = 1').run(JSON.stringify({ groups, ...settings }))
+}
+
 /** `model` is the AI in use until someone chooses one in the dashboard. */
 export function openDatabase(file: string, model = DEFAULTS.model) {
   const db = new DatabaseSync(file)
@@ -117,6 +127,13 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     db.exec("ALTER TABLE messages ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
   }
 
+  for (const column of ['group_id', 'group_fixed', 'handler']) {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('conversations') WHERE name = ?").get(column)) {
+      db.exec(`ALTER TABLE conversations ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`)
+    }
+  }
+  groupsFromContacts(db)
+
   // Calls recorded before this column existed don't say which model answered: they only count in the totals.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('usage') WHERE name = 'model'").get()) {
     db.exec("ALTER TABLE usage ADD COLUMN model TEXT NOT NULL DEFAULT ''")
@@ -133,10 +150,10 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     dropMedia: db.prepare("UPDATE messages SET media = '' WHERE id = ?"),
     history: db.prepare(`SELECT * FROM (SELECT *, rowid AS n FROM messages WHERE chat = ?
       ORDER BY sent_at DESC, n DESC LIMIT ?) ORDER BY sent_at, n`),
-    pause: db.prepare('UPDATE conversations SET paused_until = ?, reason = ? WHERE chat = ?'),
+    pause: db.prepare('UPDATE conversations SET paused_until = ?, reason = ?, handler = ? WHERE chat = ?'),
     replies: db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND author = 'bot' AND sent_at > ?"),
-    list: db.prepare(`SELECT c.*, m.text AS last_text, m.author AS last_author, max(m.sent_at) AS sent_at
-      FROM conversations c JOIN messages m USING (chat) GROUP BY c.chat ORDER BY c.reason <> '' DESC, sent_at DESC LIMIT 200`),
+    list: db.prepare(`SELECT c.*, m.text AS last_text, m.author AS last_author, max(m.sent_at) AS sent_at, COALESCE(a.name, '') AS handler_name
+      FROM conversations c JOIN messages m USING (chat) LEFT JOIN accounts a ON a.id = c.handler GROUP BY c.chat ORDER BY c.reason <> '' DESC, sent_at DESC LIMIT 200`),
     readSettings: db.prepare('SELECT value FROM settings WHERE id = 1'),
     saveSettings: db.prepare(`INSERT INTO settings (id, value) VALUES (1, ?)
       ON CONFLICT (id) DO UPDATE SET value = excluded.value`),
@@ -165,7 +182,13 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     message: (id: string) => q.message.get(id) as Message | undefined,
     dropMedia: (id: string) => void q.dropMedia.run(id),
     history: (chat: string, limit = 30) => q.history.all(chat, limit) as unknown as Message[],
-    pause: (chat: string, until: number, reason: string) => void q.pause.run(until, reason, chat),
+    /** `handler` is the account that took over from the dashboard, if any. */
+    pause: (chat: string, until: number, reason: string, handler = 0) => void q.pause.run(until, reason, handler, chat),
+    /** What the bot picks never replaces what a person chose. Without a group again, the bot may pick. */
+    setGroup(chat: string, group: number, byPerson = false) {
+      if (byPerson) db.prepare('UPDATE conversations SET group_id = ?, group_fixed = ? WHERE chat = ?').run(group, group ? 1 : 0, chat)
+      else db.prepare('UPDATE conversations SET group_id = ? WHERE chat = ? AND group_fixed = 0').run(group, chat)
+    },
     repliesSince: (chat: string, since: number) => (q.replies.get(chat, since) as { n: number }).n,
     /** Erases a conversation. What it cost stays in the totals, without saying whose it was. */
     forget(chat: string) {
@@ -184,7 +207,7 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     gaps: () => q.gaps.all() as unknown as Gap[],
     removeGap: (id: number) => void q.removeGap.run(id),
     /** Those needing assistance come first. */
-    list: () => q.list.all() as unknown as (Conversation & { last_text: string; last_author: Author; sent_at: number })[],
+    list: () => q.list.all() as unknown as (Conversation & { last_text: string; last_author: Author; sent_at: number; handler_name: string })[],
     addUsage(c: Call, at = Date.now()) {
       // The conversation may have been erased while the AI was thinking.
       const chat = c.chat === undefined ? null : q.conversation.get(c.chat) ? c.chat : ''
@@ -209,6 +232,13 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     removeAccount(id: number) {
       db.prepare('DELETE FROM sessions WHERE account = ?').run(id)
       db.prepare('DELETE FROM accounts WHERE id = ?').run(id)
+      // SQLite may give this id to the next account, which must not inherit anything.
+      db.prepare('UPDATE conversations SET handler = 0 WHERE handler = ?').run(id)
+      const row = q.readSettings.get() as { value: string } | undefined
+      if (!row) return
+      const settings = JSON.parse(row.value) as Partial<Settings>
+      settings.groups = settings.groups?.map((g) => ({ ...g, members: g.members.filter((m) => m !== id) }))
+      q.saveSettings.run(JSON.stringify(settings))
     },
     addSession(key: string, account: number, expiresAt: number) {
       db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
@@ -221,7 +251,11 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
       const row = q.readSettings.get() as { value: string } | undefined
       return { ...DEFAULTS, model, ...(row && JSON.parse(row.value)) }
     },
-    saveSettings: (s: Settings) => void q.saveSettings.run(JSON.stringify(s)),
+    saveSettings(s: Settings) {
+      q.saveSettings.run(JSON.stringify(s))
+      db.prepare('UPDATE conversations SET group_id = 0, group_fixed = 0 WHERE group_id NOT IN (SELECT value FROM json_each(?))')
+        .run(JSON.stringify(s.groups.map((g) => g.id)))
+    },
   }
 }
 

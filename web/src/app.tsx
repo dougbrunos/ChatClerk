@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toaster } from '@/components/ui/sonner'
 import { alertTeam } from '@/lib/alerts.ts'
-import { api, needsHelp, SignedOut, type Settings, type State } from '@/lib/api.ts'
+import { api, concernsMe, needsHelp, SignedOut, type Settings, type State } from '@/lib/api.ts'
 import { LanguageContext, useText, type Text } from '@/lib/i18n.ts'
 import { formatPhone } from '@/lib/phone.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -88,7 +88,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
     return () => removeEventListener('hashchange', follow)
   }, [])
 
-  const waiting = state?.conversations.filter(needsHelp) ?? []
+  const waiting = state?.conversations.filter((c) => needsHelp(c) && concernsMe(c, state)) ?? []
   const known = useRef<Set<string>>(undefined)
   useEffect(() => {
     if (!state) return

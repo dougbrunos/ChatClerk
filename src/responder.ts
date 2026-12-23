@@ -24,8 +24,8 @@ const Output = z.object({
   reason: z.string().describe('Reason for the handoff in a few words, for the team; empty when not handing off'),
   missing: z.string().describe("When the instructions and knowledge don't have what the customer asked: that, as a short, general, direct question ending in a question mark, without names, numbers or anything personal. Otherwise empty"),
 })
-const Routed = Output.extend({
-  contact: z.string().describe('When handing off: the exact name of the contact whose subjects fit the case. Empty when none clearly fits or when not handing off'),
+const Sorted = Output.extend({
+  group: z.string().describe('The exact name of the group that suits the conversation so far, handing off or not. Empty when none clearly does'),
 })
 // Claude Code validates with JSON Schema draft-07.
 const schemaOf = (output: z.ZodType) => z.toJSONSchema(output, { target: 'draft-7' }) as Record<string, unknown>
@@ -51,12 +51,12 @@ function readKnowledge(folder: string) {
 }
 
 /** `settings` is read on every call, so changes in the dashboard apply from the next message. */
-export function createResponder(dataDir: string, settings: () => Pick<Settings, 'model' | 'language' | 'contacts'>, onCall: (call: Call) => void): Responder {
+export function createResponder(dataDir: string, settings: () => Pick<Settings, 'model' | 'language' | 'groups'>, onCall: (call: Call) => void): Responder {
   const cwd = resolve(dataDir, 'empty')
   mkdirSync(cwd, { recursive: true })
 
   return async (history, chat) => {
-    const { model, language, contacts } = settings()
+    const { model, language, groups } = settings()
     const abort = new AbortController()
     const timeout = setTimeout(() => abort.abort(), 90_000)
     try {
@@ -64,17 +64,19 @@ export function createResponder(dataDir: string, settings: () => Pick<Settings, 
       const conversation = history.map(({ author, text, image }) => ({ author, text, ...(image && { image: images.push(image) }) }))
       const reasonRule = `- Write the handoff reason and the missing question in ${language === 'en' ? 'English' : 'Brazilian Portuguese'}, whatever the customer's language.`
       // Without the numbers: the AI has no use for them, and what it doesn't know it can't reveal.
-      const team = contacts.length ? `\n\nTeam contacts for handoffs, as JSON. Internal: never list them to the customer.\n${JSON.stringify(contacts.map(({ name, topics }) => ({ name, topics })))}` : ''
-      const output = contacts.length ? Routed : Output
-      const answer: z.infer<typeof Output> & { contact?: string } = output.parse(await (isGemini(model) ? askGemini : askClaude)({
+      const team = groups.length ? `\n\nGroups the team uses to sort conversations, as JSON with when to use each. Go by what the customer says. If you are handing off and can't tell between groups, first ask the customer, in plain words, what would settle it.\n${JSON.stringify(groups.map(({ name, topics }) => ({ name, use: topics })))}` : ''
+      const area = groups.length && chat?.match(/^55(\d{2})\d{8,9}$/)?.[1]
+      const hint = area ? `\n\nThe customer's phone has the Brazilian area code ${area}. It is a weak hint for the group: people move and keep their number. Never mention it.` : ''
+      const output = groups.length ? Sorted : Output
+      const answer: z.infer<typeof Output> & { group?: string } = output.parse(await (isGemini(model) ? askGemini : askClaude)({
         model, images, schema: schemaOf(output), cwd, abort,
         system: `${RULES}\n${reasonRule}${team}\n\n${readKnowledge(join(dataDir, 'knowledge'))}`,
-        prompt: `Conversation history as JSON, oldest to newest:\n${JSON.stringify(conversation)}\n\nReply to the customer's last message.`,
+        prompt: `Conversation history as JSON, oldest to newest:\n${JSON.stringify(conversation)}${hint}\n\nReply to the customer's last message.`,
         spent: (usage) => onCall({ chat, model, ...usage }),
       }))
-      if (answer.contact === undefined) return answer
-      const chosen = answer.contact.trim().toLowerCase()
-      return { ...answer, contact: contacts.find((c) => c.name.toLowerCase() === chosen)?.name }
+      if (answer.group === undefined) return answer
+      const chosen = answer.group.trim().toLowerCase()
+      return { ...answer, group: groups.find((g) => g.name.toLowerCase() === chosen)?.name }
     } finally {
       clearTimeout(timeout)
     }

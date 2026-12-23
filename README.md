@@ -11,7 +11,8 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 
 - Connects by QR code, like WhatsApp Web.
 - Answers only from what you write in the dashboard.
-- Notifies your team when information is missing or the customer asks for a person, choosing who to alert by subject.
+- Notifies your team when information is missing or the customer asks for a person, choosing who to alert by group.
+- Sorts conversations into groups, such as units or departments, so each person sees theirs first.
 - Goes quiet when someone on your team replies, from the dashboard or the phone.
 - Lists the questions it couldn't answer, so you can add them to Knowledge.
 - Understands images and, with a transcription service, voice messages.
@@ -58,7 +59,7 @@ Open <http://localhost:3333> and sign in as `admin` with the password you chose.
 2. In **Test**, chat with it without using WhatsApp.
 3. Scan the QR code with your phone.
 4. In **Settings**, start in **Testing** mode with only your own number. Turn it on for everyone once you're happy with it.
-5. In **Team**, add the contacts to alert and the subjects each one handles. Names and subjects go to the AI; numbers don't.
+5. In **Team**, create groups for your units or departments, with when to use each one and who gets the alerts. The bot sorts conversations into them. Names and descriptions go to the AI; the group numbers don't.
 6. Also in **Team**, give access to whoever will use the dashboard.
 7. In **Settings**, turn on alerts in this browser and, if you like, set a daily spending limit.
 

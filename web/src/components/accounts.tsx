@@ -1,5 +1,5 @@
 import { PlusIcon } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useConfirm } from '@/components/confirm.tsx'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,17 +12,13 @@ import { useAttempt } from '@/lib/use-attempt.ts'
 
 const ROLES: Record<Account['role'], Text> = { agent: 'Attendant', admin: 'Administrator' }
 
-/** Who can open the dashboard. Unlike the contacts, every change applies at once. */
-export function Accounts({ active }: { active: boolean }) {
+/** Who can open the dashboard. Unlike the groups, every change applies at once. */
+export function Accounts({ accounts, load }: { accounts: Account[]; load: () => Promise<void> }) {
   const { t } = useText()
   const attempt = useAttempt()
   const confirm = useConfirm()
-  const [accounts, setAccounts] = useState<Account[]>([])
   const [editing, setEditing] = useState<Account>()
   const [open, setOpen] = useState(false)
-
-  const load = async () => setAccounts(await api.accounts())
-  useEffect(() => { if (active) void attempt(load) }, [active])
 
   const edit = (account?: Account) => { setEditing(account); setOpen(true) }
 

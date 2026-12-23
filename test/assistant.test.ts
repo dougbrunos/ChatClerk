@@ -9,7 +9,7 @@ const TEAM = '5549911112222'
 
 function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!'), transcribe?: () => Promise<string>) {
   const db = openDatabase(':memory:')
-  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, contacts: [], language: 'pt', dailyLimit: 0, model: 'sonnet', ...settings })
+  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, groups: [], language: 'pt', dailyLimit: 0, model: 'sonnet', ...settings })
   const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], alerted: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
   let n = 0
   const failure = { send: false, notify: '' }
@@ -37,7 +37,7 @@ test('groups consecutive messages into one reply', async () => {
 })
 
 test('off, not on the test list or team number: neither replies nor stores', async () => {
-  for (const a of [{ mode: 'off' }, { mode: 'test', testNumbers: ['5511900000000'] }, { teamNumber: CUSTOMER }, { contacts: [{ name: 'Bia', number: CUSTOMER, topics: 'x' }] }] as const) {
+  for (const a of [{ mode: 'off' }, { mode: 'test', testNumbers: ['5511900000000'] }, { teamNumber: CUSTOMER }, { groups: [{ id: 1, name: 'Bia', number: CUSTOMER, topics: 'x', members: [] }] }] as const) {
     const c = scenario(a as Partial<Settings>)
     c.receive('hi')
     await sleep(40)
@@ -78,7 +78,7 @@ test('a reply from the dashboard is sent, silences the bot and is not duplicated
   const c = scenario({}, async () => { await sleep(40); return ok('too late') })
   c.receive('hi')
   await sleep(25)
-  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia', undefined, 'Bia')
+  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia', undefined, { id: 1, name: 'Bia' })
   const saved = c.db.history(CUSTOMER).at(-1)!
   c.receive(saved.text, { id: saved.id, author: 'team' })
   c.receive('thanks')
@@ -122,11 +122,11 @@ test('a handoff alerts the team and pauses; so does a Claude failure', async () 
   }
 })
 
-test('alerts whoever handles the subject, or the team number when there is no one or it fails', async () => {
+test('alerts the group of the conversation, or the team number when there is none or it fails', async () => {
   const SALES = '5549933334444'
-  const contacts = [{ name: 'Sales', number: SALES, topics: 'quotes' }]
-  for (const [contact, broken, expected] of [['Sales', '', [SALES]], ['Sales', SALES, [TEAM]], [undefined, '', [TEAM]], ['Removed', '', [TEAM]]] as const) {
-    const c = scenario({ contacts }, () => ({ reply: 'I will call someone.', handoff: true, reason: 'quote', contact }))
+  const groups = [{ id: 7, name: 'Sales', number: SALES, topics: 'quotes', members: [] }]
+  for (const [group, broken, expected] of [['Sales', '', [SALES]], ['Sales', SALES, [TEAM]], [undefined, '', [TEAM]], ['Removed', '', [TEAM]]] as const) {
+    const c = scenario({ groups }, () => ({ reply: 'I will call someone.', handoff: true, reason: 'quote', group }))
     c.failure.notify = broken
     const original = console.error; console.error = () => {}
     c.receive('I want a quote')
@@ -292,11 +292,39 @@ test('the name goes with the text and in captions, but not with voice', async ()
   const c = scenario()
   c.db.touch(CUSTOMER, 'j')
   const image = { image: Buffer.from('photo'), thumbnail: '', width: 1, height: 1 }
-  await c.assistant.sendAsTeam(CUSTOMER, 'hi', undefined, 'Maria Joaquina')
-  await c.assistant.sendAsTeam(CUSTOMER, 'look', image, 'Maria Joaquina')
-  await c.assistant.sendAsTeam(CUSTOMER, '', image, 'Maria Joaquina')
-  await c.assistant.sendAsTeam(CUSTOMER, '', { voice: Buffer.from('voice') }, 'Maria Joaquina')
+  await c.assistant.sendAsTeam(CUSTOMER, 'hi', undefined, { id: 1, name: 'Maria Joaquina' })
+  await c.assistant.sendAsTeam(CUSTOMER, 'look', image, { id: 1, name: 'Maria Joaquina' })
+  await c.assistant.sendAsTeam(CUSTOMER, '', image, { id: 1, name: 'Maria Joaquina' })
+  await c.assistant.sendAsTeam(CUSTOMER, '', { voice: Buffer.from('voice') }, { id: 1, name: 'Maria Joaquina' })
   await c.assistant.sendAsTeam(CUSTOMER, 'hi') // the admin user has no name
   assert.deepEqual(c.sent, ['*Maria Joaquina* : hi', '*Maria Joaquina* : look', '*Maria Joaquina*', '', 'hi'])
   assert.equal(c.db.history(CUSTOMER)[0]!.text, 'hi') // the dashboard shows the name by itself
+})
+
+test('the bot sorts conversations, but never over what a person chose', async () => {
+  const groups = ['North', 'South'].map((name, i) => ({ id: i + 1, name, number: '', topics: name, members: [] }))
+  let group: string | undefined = 'North'
+  const c = scenario({ groups }, () => ({ ...ok('sure'), group }))
+  const say = async () => { c.receive('hi'); await sleep(40); return c.db.conversation(CUSTOMER)!.group_id }
+  assert.equal(await say(), 1)
+  group = undefined
+  assert.equal(await say(), 1) // not sure this time: keeps what it knew
+  group = 'South'
+  assert.equal(await say(), 2)
+  c.db.setGroup(CUSTOMER, 1, true)
+  assert.equal(await say(), 1)
+  c.db.setGroup(CUSTOMER, 0, true)
+  assert.equal(await say(), 2) // back to "no group", the bot picks again
+  c.db.saveSettings({ ...c.db.settings(), groups: [groups[0]!] })
+  assert.equal(c.db.conversation(CUSTOMER)!.group_id, 0)
+})
+
+test('shows who took over, until the bot or the phone answers', async () => {
+  const c = scenario()
+  c.receive('hi', { author: 'customer' })
+  c.db.addAccount({ username: 'bia', name: 'Bia', role: 'agent' }, 'x')
+  await c.assistant.sendAsTeam(CUSTOMER, 'hello', undefined, { id: 1, name: 'Bia' })
+  assert.equal(c.db.list()[0]!.handler_name, 'Bia')
+  c.receive('from the phone', { author: 'team' })
+  assert.equal(c.db.list()[0]!.handler_name, '')
 })

@@ -1,9 +1,9 @@
-import type { Author, Database, Message } from './database.ts'
+import type { Account, Author, Database, Message } from './database.ts'
 import { VOICE, type MediaStore } from './media.ts'
 import type { Transcriber } from './transcribe.ts'
 
-/** `missing` is the question the knowledge doesn't answer, if that was the problem. `contact` is the name of who should take over. */
-export type Reply = { reply: string; handoff: boolean; reason: string; missing?: string; contact?: string }
+/** `missing` is the question the knowledge doesn't answer, if that was the problem. `group` is the name of the one that suits the conversation. */
+export type Reply = { reply: string; handoff: boolean; reason: string; missing?: string; group?: string }
 export type Image = { mime: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string }
 type Turn = Pick<Message, 'author' | 'text'> & { image?: Image }
 /** Without a chat, it is a test from the dashboard. */
@@ -77,7 +77,7 @@ export function createAssistant(
     const s = db.settings()
     // In test mode the list wins, even if it includes the alert number: solo testers use the same one for both.
     if (s.mode === 'test') return s.testNumbers.some((n) => normalize(n) === normalize(chat))
-    if ([s.teamNumber, ...s.contacts.map((c) => c.number)].some((n) => n && normalize(n) === normalize(chat))) return false
+    if ([s.teamNumber, ...s.groups.map((g) => g.number)].some((n) => n && normalize(n) === normalize(chat))) return false
     return s.mode === 'on'
   }
 
@@ -101,17 +101,17 @@ export function createAssistant(
     }, waitMs))
   }
 
-  async function handOff(chat: string, reason: string, contact?: string) {
+  async function handOff(chat: string, reason: string) {
     const conversation = db.conversation(chat)
     if (!conversation) return // erased in the meantime
     db.pause(chat, Date.now() + pauseHours * HOUR, reason)
-    await alertTeam(texts().alert(`${conversation.name || texts().customer} (${chat})`, reason), contact)
+    await alertTeam(texts().alert(`${conversation.name || texts().customer} (${chat})`, reason), conversation.group_id)
   }
 
-  /** Alerts the contact with this name; without one, or if that fails, the team number. */
-  async function alertTeam(text: string, contact?: string) {
-    const { teamNumber, contacts } = db.settings()
-    const number = contacts.find((c) => c.name === contact)?.number
+  /** Alerts this group; if it has no number, or if that fails, the team number. */
+  async function alertTeam(text: string, group?: number) {
+    const { teamNumber, groups } = db.settings()
+    const number = groups.find((g) => g.id === group)?.number
     for (const to of new Set([number, teamNumber])) {
       if (!to) continue
       const id = channel.newId()
@@ -196,6 +196,8 @@ export function createAssistant(
       const r = await withSlot(async () => respond(await openMedia(history), chat))
 
       if (r.missing?.trim()) db.addGap(r.missing.trim().slice(0, 200))
+      const group = db.settings().groups.find((g) => g.name === r.group)
+      if (group) db.setGroup(chat, group.id)
       // The team may have replied, or the bot may have been turned off, while the AI was thinking.
       if (!db.conversation(chat) || isPaused(chat) || !serves(chat)) return
 
@@ -211,7 +213,7 @@ export function createAssistant(
           throw e
         }
       }
-      if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer, r.contact)
+      if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer)
       // The bot has now read and answered what was missed. Other reasons wait for a person.
       else if ([TEXTS.pt.missed, TEXTS.en.missed].includes(db.conversation(chat)!.reason)) db.pause(chat, 0, '')
     } catch (e) {
@@ -227,24 +229,24 @@ export function createAssistant(
   }
 
   return {
-    /** A person, the `sender`, replies from the dashboard. Trying to send already takes over the conversation. */
-    async sendAsTeam(chat: string, text: string, attachment?: Attachment, sender = '') {
+    /** A person replies from the dashboard. Trying to send already takes over the conversation. */
+    async sendAsTeam(chat: string, text: string, attachment?: Attachment, by: Pick<Account, 'id' | 'name'> = { id: 0, name: '' }) {
       const conversation = db.conversation(chat)
       if (!conversation) throw new Error('Conversation not found')
       clearTimeout(timers.get(chat))
       timers.delete(chat)
-      db.pause(chat, Math.max(Date.now() + pauseHours * HOUR, conversation.paused_until), '')
+      db.pause(chat, Math.max(Date.now() + pauseHours * HOUR, conversation.paused_until), '', by.id)
       // Save before sending, so the echo is recognized as already stored.
       const id = channel.newId()
       const voice = attachment && 'voice' in attachment
       db.save({
-        id, chat, sender, author: 'team', sent_at: Date.now(),
+        id, chat, sender: by.name, author: 'team', sent_at: Date.now(),
         text: voice ? '[audio]' : attachment ? `[image] ${text}`.trim() : text,
         media: voice ? VOICE : attachment ? 'image/jpeg' : '',
       })
       try {
         if (attachment) store.save(id, 'voice' in attachment ? attachment.voice : attachment.image)
-        await channel.send(conversation.jid, voice ? '' : signed(text, sender), id, attachment) // voice messages can't carry text
+        await channel.send(conversation.jid, voice ? '' : signed(text, by.name), id, attachment) // voice messages can't carry text
       } catch (e) {
         db.remove(id)
         store.remove(id)

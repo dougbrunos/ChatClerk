@@ -14,7 +14,7 @@ const sent: string[][] = [], senders: (string | undefined)[] = []
 const dashboard = createDashboard({
   password: 'sec:ret', knowledge: folder, db,
   respond: async () => ({ reply: 'hi', handoff: false, reason: '' }),
-  assistant: { sendAsTeam: async (chat, text, file, sender) => { sent.push([chat, text, ...(file ? Object.keys(file) : [])]); senders.push(sender) }, forget: (chat) => db.forget(chat), file: async (id) => id === 'gone' ? undefined : Buffer.from('0123456789') },
+  assistant: { sendAsTeam: async (chat, text, file, sender) => { sent.push([chat, text, ...(file ? Object.keys(file) : [])]); senders.push(sender?.name) }, forget: (chat) => db.forget(chat), file: async (id) => id === 'gone' ? undefined : Buffer.from('0123456789') },
   whatsapp: { state: () => ({ connection: 'qr', qr: 'abc' }), logout: async () => {} },
 })
 let base = '', admin = ''
@@ -65,6 +65,13 @@ test('agents handle conversations and nothing else; changes to their account app
   assert.equal((await post('/api/send')).status, 200)
   assert.equal(senders.at(-1), 'Bia Souza')
   sent.length = 0
+  const settings = db.settings()
+  db.touch('55', 'j')
+  db.saveSettings({ ...settings, groups: [{ id: 5, name: 'North', number: '5549933334444', topics: 'x', members: [] }] })
+  const move = (group: number) => request('/api/group', { method: 'POST', cookie, body: JSON.stringify({ chat: '55', group }) })
+  assert.deepEqual([(await move(5)).status, (await move(6)).status, db.conversation('55')!.group_id], [200, 400, 5])
+  assert.equal((await (await request('/api/state', { cookie })).json()).settings.groups[0].number, '')
+  db.saveSettings(settings)
   for (const [route, method] of [['settings', 'PUT'], ['forget', 'POST'], ['logout', 'POST'], ['simulate', 'POST'], ['file', 'PUT'], ['account', 'POST'], ['account', 'PUT']]) {
     assert.equal((await post(`/api/${route}`, method)).status, 403, route)
   }
@@ -151,17 +158,17 @@ test('reports usage since a moment, with tests apart from customers', async () =
 })
 
 test('validates settings', async () => {
-  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', contacts: [], language: 'pt', dailyLimit: 0, model: 'sonnet' })).status, 400)
+  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', groups: [], language: 'pt', dailyLimit: 0, model: 'sonnet' })).status, 400)
   assert.equal(db.settings().mode, 'off')
-  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', contacts: [], language: 'en', dailyLimit: 2.5, model: 'haiku' })).status, 200)
+  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', groups: [], language: 'en', dailyLimit: 2.5, model: 'haiku' })).status, 200)
   assert.equal(db.settings().mode, 'test')
   assert.equal(db.settings().language, 'en')
   assert.equal((await put('/api/settings', { ...db.settings(), language: 'xx' })).status, 400)
   assert.equal((await put('/api/settings', { ...db.settings(), dailyLimit: -1 })).status, 400)
-  const contact = { name: 'Sales', number: '5549933334444', topics: 'quotes' }
-  const withContacts = async (...contacts: unknown[]) => (await put('/api/settings', { ...db.settings(), contacts })).status
-  assert.deepEqual([await withContacts({ ...contact, number: '1' }), await withContacts({ ...contact, topics: ' ' }), await withContacts(contact, { ...contact, name: 'sales' }), await withContacts(contact)], [400, 400, 400, 200])
-  assert.deepEqual(db.settings().contacts, [contact])
+  const group = { id: 1, name: 'Sales', number: '5549933334444', topics: 'quotes', members: [] }
+  const withGroups = async (...groups: unknown[]) => (await put('/api/settings', { ...db.settings(), groups })).status
+  assert.deepEqual([await withGroups({ ...group, number: '1' }), await withGroups({ ...group, topics: ' ' }), await withGroups(group, { ...group, id: 2, name: 'sales' }), await withGroups(group, { ...group, name: 'x' }), await withGroups(group)], [400, 400, 400, 400, 200])
+  assert.deepEqual(db.settings().groups, [group])
   const choose = async (model: string) => (await put('/api/settings', { ...db.settings(), model })).status
   delete process.env.GEMINI_API_KEY
   assert.deepEqual([await choose('gemini-3.8-flash'), await choose('--x'), await choose('opus')], [400, 400, 200])
