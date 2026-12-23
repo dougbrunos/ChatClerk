@@ -1,4 +1,4 @@
-import { ActivityIcon, BookOpenIcon, FlaskConicalIcon, MessagesSquareIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ActivityIcon, BookOpenIcon, FlaskConicalIcon, LogOutIcon, MessagesSquareIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import logo from '@/assets/logo-dark.svg'
 import { ConfirmProvider } from '@/components/confirm.tsx'
@@ -6,12 +6,14 @@ import { Conversations } from '@/components/conversations.tsx'
 import { Knowledge } from '@/components/knowledge.tsx'
 import { Rehearsal } from '@/components/rehearsal.tsx'
 import { SettingsForm } from '@/components/settings-form.tsx'
+import { SignIn } from '@/components/sign-in.tsx'
 import { Team } from '@/components/team.tsx'
 import { Usage } from '@/components/usage.tsx'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toaster } from '@/components/ui/sonner'
 import { alertTeam } from '@/lib/alerts.ts'
-import { api, needsHelp, type Settings, type State } from '@/lib/api.ts'
+import { api, needsHelp, SignedOut, type Settings, type State } from '@/lib/api.ts'
 import { LanguageContext, useText, type Text } from '@/lib/i18n.ts'
 import { formatPhone } from '@/lib/phone.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -31,6 +33,7 @@ const MODE: Record<Settings['mode'], Text> = { off: 'Bot is off', test: 'Bot in 
 export function App() {
   const [state, setState] = useState<State>()
   const [offline, setOffline] = useState(false)
+  const [signedOut, setSignedOut] = useState(false)
   const latest = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -40,8 +43,11 @@ export function App() {
       if (turn !== latest.current) return // a newer request is on its way
       setState(next)
       setOffline(false)
-    } catch {
-      if (turn === latest.current) setOffline(true)
+      setSignedOut(false)
+    } catch (e) {
+      if (turn !== latest.current) return
+      setOffline(!(e instanceof SignedOut))
+      if (e instanceof SignedOut) { setSignedOut(true); setState(undefined) }
     }
   }, [])
 
@@ -62,7 +68,7 @@ export function App() {
   return (
     <LanguageContext value={language}>
       <ConfirmProvider>
-        <Dashboard state={state} offline={offline} refresh={refresh} />
+        {signedOut ? <SignIn refresh={refresh} /> : <Dashboard state={state} offline={offline} refresh={refresh} />}
       </ConfirmProvider>
       <Toaster position="top-center" className="font-sans!" />
     </LanguageContext>
@@ -72,7 +78,10 @@ export function App() {
 function Dashboard({ state, offline, refresh }: { state?: State; offline: boolean; refresh: () => Promise<void> }) {
   const { t, language } = useText()
   const attempt = useAttempt()
-  const [tab, setTab] = useState(tabInUrl)
+  const [wanted, setTab] = useState(tabInUrl)
+  const isAdmin = state?.account.role === 'admin'
+  const tabs = TABS.filter(([id]) => isAdmin || id === 'conversations')
+  const tab = isAdmin ? wanted : 'conversations'
   useEffect(() => {
     const follow = () => setTab(tabInUrl())
     addEventListener('hashchange', follow)
@@ -95,7 +104,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
       <h1 className="[grid-area:logo]"><img src={logo} alt="ChatClerk" width={1102} height={255} className="h-7 w-auto lg:h-8" /></h1>
 
       <nav aria-label={t('Sections')} className="flex [grid-area:nav] lg:flex-col lg:gap-1">
-        {TABS.map(([id, label, Icon]) => (
+        {tabs.map(([id, label, Icon]) => (
           <a key={id} href={`#${id}`} aria-current={tab === id ? 'page' : undefined}
             className="relative flex min-w-0 flex-auto flex-col items-center gap-1 rounded-lg py-2 text-[0.6875rem] font-medium text-white/65 outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset aria-[current]:text-white lg:flex-none lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-sm lg:aria-[current]:bg-white/12 aria-[current]:[&_svg]:text-[#7f92ff]">
             <Icon aria-hidden className="size-5 shrink-0 lg:size-4.5" />
@@ -117,30 +126,33 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
         {state && !offline && <>
           {state.number && <p className="tabular-nums lg:pl-4">{formatPhone(state.number)}</p>}
           <p className="lg:pl-4">{t(MODE[state.settings.mode])}</p>
+          <p className="truncate lg:pl-4">{t('Signed in as')} {state.account.name || state.account.username}</p>
         </>}
       </div>
 
-      <div className="[grid-area:language]">
-        <Select value={language} disabled={!state} onValueChange={(next) => attempt(async () => {
+      <div className="flex justify-end gap-2 [grid-area:language]">
+        {isAdmin && <Select value={language} disabled={!state} onValueChange={(next) => attempt(async () => {
           await api.saveSettings({ ...state!.settings, language: next as Settings['language'] })
           await refresh()
         })}>
-          <SelectTrigger aria-label={t('Language')} className="border-white/20 bg-transparent text-white focus-visible:border-white focus-visible:ring-white/40 lg:w-full dark:bg-transparent [&_svg]:text-white/65!"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={t('Language')} className="border-white/20 bg-transparent text-white focus-visible:border-white focus-visible:ring-white/40 lg:flex-1 dark:bg-transparent [&_svg]:text-white/65!"><SelectValue /></SelectTrigger>
           <SelectContent position="popper" align="end">
             <SelectItem value="en" lang="en">English</SelectItem>
             <SelectItem value="pt" lang="pt-BR">Português</SelectItem>
           </SelectContent>
-        </Select>
+        </Select>}
+        {state && <Button variant="ghost" size="icon" aria-label={t('Sign out')} title={t('Sign out')} className="text-white/65 hover:bg-white/12 hover:text-white focus-visible:ring-white dark:hover:bg-white/12"
+          onClick={() => attempt(async () => { await api.signOut(); await refresh() })}><LogOutIcon /></Button>}
       </div>
 
       <main className="min-h-0 min-w-0 overflow-hidden bg-background [grid-area:main]">
         {/* Every section stays mounted so that switching never loses what was typed. */}
-        {state && TABS.map(([id]) => (
+        {state && tabs.map(([id]) => (
           <div key={id} hidden={tab !== id} className="h-full">
             {id === 'conversations' && <Conversations state={state} refresh={refresh} />}
             {id === 'test' && <Rehearsal />}
             {id === 'knowledge' && <Knowledge active={tab === 'knowledge'} />}
-            {id === 'team' && <Team state={state} refresh={refresh} />}
+            {id === 'team' && <Team active={tab === 'team'} state={state} refresh={refresh} />}
             {id === 'usage' && <Usage active={tab === 'usage'} version={Math.max(0, ...state.conversations.map((c) => c.sent_at))} />}
             {id === 'settings' && <SettingsForm state={state} refresh={refresh} />}
           </div>

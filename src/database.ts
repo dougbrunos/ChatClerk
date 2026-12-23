@@ -1,8 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 
 export type Author = 'customer' | 'bot' | 'team'
-/** `media` is the type of the image or audio that came with it, such as "image/jpeg"; empty when there is none. */
-export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number; media?: string }
+/** `media` is the type of the image or audio that came with it, such as "image/jpeg"; empty when there is none. `sender` is who replied from the dashboard. */
+export type Message = { id: string; chat: string; author: Author; text: string; sent_at: number; media?: string; sender?: string }
+/** Someone who can open the dashboard, with the username. Customers see the name. Agents only handle conversations. */
+export type Account = { id: number; username: string; name: string; role: 'admin' | 'agent' }
 type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
 type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
@@ -18,6 +20,9 @@ export type Gap = { id: number; question: string; times: number; asked_at: numbe
 type UsageTotal = { calls: number; cost: number; input: number; output: number }
 
 const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', contacts: [], language: 'en', dailyLimit: 0, model: 'sonnet' }
+
+const ACCOUNTS = `CREATE TABLE IF NOT EXISTS accounts (
+  id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password TEXT NOT NULL);`
 
 /** Databases created by 0.1.0 used Portuguese names. All or nothing: a failure leaves the old database intact. */
 function migrateFromPortuguese(db: DatabaseSync) {
@@ -58,12 +63,35 @@ function migrateFromPortuguese(db: DatabaseSync) {
   }
 }
 
+/** The first accounts had only a name: they keep the password and get a username, such as "maria.joaquina". */
+function addUsernames(db: DatabaseSync) {
+  const columns = db.prepare("SELECT name FROM pragma_table_info('accounts')").all().map((c) => c.name)
+  if (!columns.length || columns.includes('username')) return
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    db.exec(`ALTER TABLE accounts RENAME TO old_accounts; ${ACCOUNTS}`)
+    const taken = new Set(['admin'])
+    for (const { id, name, role, password } of db.prepare('SELECT * FROM old_accounts').all() as { id: number; name: string; role: string; password: string }[]) {
+      let username = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 24)
+      if (username.length < 3 || taken.has(username)) username = `${username || 'user'}-${id}`
+      taken.add(username)
+      db.prepare('INSERT INTO accounts (id, username, name, role, password) VALUES (?, ?, ?, ?, ?)').run(id, username, name, role, password)
+    }
+    db.exec('DROP TABLE old_accounts; COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
 /** `model` is the AI in use until someone chooses one in the dashboard. */
 export function openDatabase(file: string, model = DEFAULTS.model) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON')
   migrateFromPortuguese(db)
+  addUsernames(db)
   db.exec(`
+    ${ACCOUNTS}
     CREATE TABLE IF NOT EXISTS conversations (
       chat TEXT PRIMARY KEY, jid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
       paused_until INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '');
@@ -78,10 +106,15 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     CREATE INDEX IF NOT EXISTS usage_called_at ON usage (called_at);
     CREATE TABLE IF NOT EXISTS gaps (
       id INTEGER PRIMARY KEY, question TEXT NOT NULL UNIQUE, times INTEGER NOT NULL DEFAULT 1, asked_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, account INTEGER NOT NULL, expires_at INTEGER NOT NULL);
   `)
 
   if (!db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'media'").get()) {
     db.exec("ALTER TABLE messages ADD COLUMN media TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'sender'").get()) {
+    db.exec("ALTER TABLE messages ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
   }
 
   // Calls recorded before this column existed don't say which model answered: they only count in the totals.
@@ -93,7 +126,7 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     conversation: db.prepare('SELECT * FROM conversations WHERE chat = ?'),
     touch: db.prepare(`INSERT INTO conversations (chat, jid, name) VALUES (?, ?, ?)
       ON CONFLICT (chat) DO UPDATE SET jid = excluded.jid, name = COALESCE(NULLIF(excluded.name, ''), name)`),
-    save: db.prepare('INSERT OR IGNORE INTO messages (id, chat, author, text, sent_at, media) VALUES (?, ?, ?, ?, ?, ?)'),
+    save: db.prepare('INSERT OR IGNORE INTO messages (id, chat, author, text, sent_at, media, sender) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     remove: db.prepare('DELETE FROM messages WHERE id = ?'),
     setText: db.prepare('UPDATE messages SET text = ? WHERE id = ?'),
     message: db.prepare('SELECT * FROM messages WHERE id = ?'),
@@ -126,7 +159,7 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
     conversation: (chat: string) => q.conversation.get(chat) as Conversation | undefined,
     touch: (chat: string, jid: string, name = '') => void q.touch.run(chat, jid, name),
     /** Returns false when the message already existed. */
-    save: (m: Message) => q.save.run(m.id, m.chat, m.author, m.text, m.sent_at, m.media ?? '').changes === 1,
+    save: (m: Message) => q.save.run(m.id, m.chat, m.author, m.text, m.sent_at, m.media ?? '', m.sender ?? '').changes === 1,
     remove: (id: string) => void q.remove.run(id),
     setText: (id: string, text: string) => void q.setText.run(text, id),
     message: (id: string) => q.message.get(id) as Message | undefined,
@@ -165,6 +198,25 @@ export function openDatabase(file: string, model = DEFAULTS.model) {
       models: q.usageByModel.all(since) as unknown as (UsageTotal & { model: string })[],
       conversations: q.usageByChat.all({ since, model }) as { chat: string; name: string; calls: number; cost: number }[],
     }),
+    accounts: () => db.prepare('SELECT id, username, name, role FROM accounts ORDER BY name').all() as unknown as Account[],
+    passwordOf: (id: number) => (db.prepare('SELECT password FROM accounts WHERE id = ?').get(id) as { password: string } | undefined)?.password,
+    addAccount: ({ username, name, role }: Omit<Account, 'id'>, password: string) =>
+      void db.prepare('INSERT INTO accounts (username, name, role, password) VALUES (?, ?, ?, ?)').run(username, name, role, password),
+    editAccount({ id, username, name, role }: Account, password?: string) {
+      db.prepare('UPDATE accounts SET username = ?, name = ?, role = ?, password = COALESCE(?, password) WHERE id = ?').run(username, name, role, password ?? null, id)
+      if (password) db.prepare('DELETE FROM sessions WHERE account = ?').run(id)
+    },
+    removeAccount(id: number) {
+      db.prepare('DELETE FROM sessions WHERE account = ?').run(id)
+      db.prepare('DELETE FROM accounts WHERE id = ?').run(id)
+    },
+    addSession(key: string, account: number, expiresAt: number) {
+      db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
+      db.prepare('INSERT INTO sessions (key, account, expires_at) VALUES (?, ?, ?)').run(key, account, expiresAt)
+    },
+    sessionAccount: (key: string) =>
+      (db.prepare('SELECT account FROM sessions WHERE key = ? AND expires_at > ?').get(key, Date.now()) as { account: number } | undefined)?.account,
+    removeSession: (key: string) => void db.prepare('DELETE FROM sessions WHERE key = ?').run(key),
     settings: (): Settings => {
       const row = q.readSettings.get() as { value: string } | undefined
       return { ...DEFAULTS, model, ...(row && JSON.parse(row.value)) }

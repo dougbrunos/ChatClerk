@@ -31,14 +31,17 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 ```sh
 git clone https://github.com/dougbrunos/ChatClerk.git
 cd ChatClerk
+cp .env.example .env
+chmod 600 .env   # só o seu usuário pode ler
 ```
+
+Abra o `.env` e defina `DASHBOARD_PASSWORD`, com pelo menos 8 caracteres. Sem ela, o ChatClerk não inicia.
 
 ### Com Docker
 
 ```sh
 docker compose up -d --build
 docker compose exec chatclerk claude auth login   # só para usar o Claude sem chave de API
-docker compose exec chatclerk cat data/password.txt
 ```
 
 ### Sem Docker (Node 24 ou mais novo)
@@ -50,7 +53,7 @@ npm ci
 npm start
 ```
 
-Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no terminal (também em `data/password.txt`).
+Abra <http://localhost:3333>, entre como `admin` e use a senha que você escolheu.
 
 ## Primeiros passos
 
@@ -59,7 +62,8 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 3. Leia o QR Code no celular.
 4. Em **Ajustes**, comece no modo **Em teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
 5. Em **Equipe**, cadastre os contatos que recebem avisos e os assuntos de cada um. Nomes e assuntos vão para a IA; os números, não.
-6. Em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
+6. Também em **Equipe**, dê acesso a quem vai usar o painel.
+7. Em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
 
 Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
 
@@ -112,6 +116,13 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 - Já respondeu 20 vezes em uma hora na mesma conversa. Isso evita conversa infinita entre robôs.
 - É grupo, status ou canal.
 
+## Acesso ao painel
+
+- **Administradores** fazem tudo. **Atendentes** só leem e respondem conversas. Cada pessoa entra com um usuário e tem um nome, que os clientes veem antes das respostas dela: `*Maria Joaquina* : Olá!`. Mensagens de voz, o usuário `admin` e as respostas pelo celular vão sem nome.
+- O usuário `admin` sempre existe, com a senha de `DASHBOARD_PASSWORD`, no `.env`. Trocá-la desconecta todo mundo. Ninguém troca a própria senha: um administrador faz isso em **Equipe**.
+- Cinco senhas erradas bloqueiam a entrada daquele usuário por 5 minutos. As sessões duram 30 dias.
+- O painel só abre nesta máquina. Para acessar de fora, use uma VPN ou um proxy HTTPS: sem eles, as senhas trafegam desprotegidas.
+
 ## Dados e privacidade
 
 Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas, com suas imagens e áudios, e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à IA escolhida, da Anthropic ou do Google, para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens enviadas pelo painel perdem dados ocultos, como o local da foto. Considere isso na sua política de privacidade (LGPD).
@@ -135,6 +146,7 @@ Para programar, use `npm run dev` no lugar do `npm start` e abra <http://localho
 | `src/models.ts` | Modelos oferecidos no painel |
 | `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
 | `src/dashboard.ts` | Servidor do painel |
+| `src/auth.ts` | Contas, senhas e sessões |
 | `web/` | Painel (React, Tailwind, shadcn/ui) |
 | `src/database.ts` | SQLite |
 

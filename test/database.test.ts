@@ -52,6 +52,19 @@ test('the model from .env applies until one is chosen', () => {
   assert.equal(db.settings().model, 'opus')
 })
 
+test('accounts that only had a name get a username and keep the rest', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chatclerk-')), 'old.db')
+  const old = new DatabaseSync(file)
+  old.exec(`CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL, password TEXT NOT NULL);
+    INSERT INTO accounts VALUES (3, 'Maria Joaquína', 'agent', 'x'), (4, 'maria joaquina', 'admin', 'y'), (5, 'Zé', 'agent', 'z')`)
+  old.close()
+  openDatabase(file).close()
+  const db = openDatabase(file)
+  assert.deepEqual(db.accounts().map((a) => [a.id, a.username, a.name, a.role]).sort(), [[3, 'maria.joaquina', 'Maria Joaquína', 'agent'], [4, 'maria.joaquina-4', 'maria joaquina', 'admin'], [5, 'ze-5', 'Zé', 'agent']])
+  assert.equal(db.passwordOf(3), 'x')
+  db.close()
+})
+
 test('usage recorded before models were keeps counting', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'chatclerk-')), 'old.db')
   const old = new DatabaseSync(file)

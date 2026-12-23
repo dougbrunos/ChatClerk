@@ -1,11 +1,11 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
 import { z } from 'zod'
 import type { Assistant, Responder } from './assistant.ts'
-import type { Database, Language } from './database.ts'
+import { createAuth, HttpError, SESSION_DAYS } from './auth.ts'
+import type { Account, Database, Language } from './database.ts'
 import { toVoice } from './media.ts'
 import { MODELS, isGemini } from './models.ts'
 import type { WhatsApp } from './whatsapp.ts'
@@ -34,6 +34,13 @@ const SettingsBody = z.object({
 })
 const FileName = z.object({ name: z.string().regex(/^[\p{L}\p{N}_-]{1,60}\.md$/u, 'Invalid file name') })
 const FileBody = FileName.extend({ content: z.string() })
+const SignInBody = z.object({ username: z.string().max(200), password: z.string().max(200) })
+const AccountBody = z.object({
+  username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,30}$/, 'The username needs 3 to 30 letters without accents, numbers, dots, dashes or underscores'),
+  // Customers get it in bold, *like this*.
+  name: z.string().trim().min(1).max(60).regex(/^[^*\p{Cc}]+$/u, 'The name cannot contain *'), role: z.enum(['admin', 'agent']), password: z.string().min(8, 'The password needs at least 8 characters').max(200),
+})
+const Id = z.object({ id: z.number().int() })
 const ChatBody = z.object({ chat: z.string() })
 const file = z.base64().transform((s) => Buffer.from(s, 'base64'))
 const SendBody = z.object({
@@ -71,7 +78,9 @@ function translateTemplates(knowledge: string, from: Language, to: Language) {
   }
 }
 
-const digest = (s: string) => createHash('sha256').update(s).digest()
+/** What agents may use. Everything else, including what is added later, is for administrators. */
+const FOR_AGENTS = new Set(['GET /api/state', 'GET /api/messages', 'GET /api/media', 'POST /api/send', 'POST /api/pause', 'POST /api/resume'])
+const COOKIE = 'chatclerk_session'
 
 export function createDashboard(d: {
   password: string
@@ -81,15 +90,20 @@ export function createDashboard(d: {
   assistant: Pick<Assistant, 'sendAsTeam' | 'forget' | 'file'>
   whatsapp: Pick<WhatsApp, 'state' | 'logout'>
 }) {
-  const expected = digest(d.password)
+  const auth = createAuth(d.db, d.password)
 
-  const routes: Record<string, (req: IncomingMessage, url: URL) => unknown> = {
-    'GET /api/state': async () => {
+  const routes: Record<string, (req: IncomingMessage, url: URL, account: Account) => unknown> = {
+    'GET /api/state': async (_req, _url, account) => {
       const { qr, ...state } = d.whatsapp.state()
+      const settings = d.db.settings()
+      if (account.role === 'agent') {
+        return { ...state, account, settings: { ...settings, testNumbers: [], teamNumber: '', contacts: [] }, geminiKey: false, conversations: d.db.list() }
+      }
       return {
         ...state,
+        account,
         qr: qr && (await QRCode.toDataURL(qr, { width: 280, margin: 2 })),
-        settings: d.db.settings(),
+        settings,
         geminiKey: !!process.env.GEMINI_API_KEY,
         conversations: d.db.list(),
       }
@@ -110,9 +124,9 @@ export function createDashboard(d: {
       d.db.saveSettings(settings)
       if (settings.language !== language) translateTemplates(d.knowledge, language, settings.language)
     },
-    'POST /api/send': async (req) => {
+    'POST /api/send': async (req, _url, account) => {
       const { chat, text, image, recording } = SendBody.parse(await readBody(req, MAX_ATTACHMENT))
-      await d.assistant.sendAsTeam(chat, text, recording ? { voice: await toVoice(recording) } : image)
+      await d.assistant.sendAsTeam(chat, text, recording ? { voice: await toVoice(recording) } : image, account.name)
     },
     'POST /api/pause': async (req) => {
       const { chat } = ChatBody.parse(await readBody(req))
@@ -121,7 +135,11 @@ export function createDashboard(d: {
     'POST /api/resume': async (req) => d.db.pause(ChatBody.parse(await readBody(req)).chat, 0, ''),
     'POST /api/forget': async (req) => d.assistant.forget(ChatBody.parse(await readBody(req)).chat),
     'GET /api/gaps': () => d.db.gaps(),
-    'DELETE /api/gap': async (req) => d.db.removeGap(z.object({ id: z.number().int() }).parse(await readBody(req)).id),
+    'DELETE /api/gap': async (req) => d.db.removeGap(Id.parse(await readBody(req)).id),
+    'GET /api/accounts': () => d.db.accounts(),
+    'POST /api/account': async (req) => auth.add(AccountBody.parse(await readBody(req))),
+    'PUT /api/account': async (req) => auth.edit(AccountBody.partial({ password: true }).extend(Id.shape).parse(await readBody(req))),
+    'DELETE /api/account': async (req) => d.db.removeAccount(Id.parse(await readBody(req)).id),
     'POST /api/logout': () => d.whatsapp.logout(),
     'POST /api/simulate': async (req) => d.respond(SimulationBody.parse(await readBody(req)).history),
     'GET /api/files': () =>
@@ -145,13 +163,7 @@ export function createDashboard(d: {
     res.setHeader('content-security-policy',
       "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
-    const [, credential = ''] = (req.headers.authorization ?? '').split(' ')
-    const password = Buffer.from(credential, 'base64').toString('utf8').replace(/^[^:]*:/, '')
-    if (!timingSafeEqual(digest(password), expected)) {
-      res.setHeader('www-authenticate', 'Basic realm="ChatClerk", charset="UTF-8"')
-      return sendJson(401, { error: 'Wrong password' })
-    }
-    // Browsers resend the password on their own; requiring JSON stops other sites from abusing that (CSRF).
+    // Browsers send the cookie on their own; requiring JSON stops other sites from abusing that (CSRF).
     if (req.method !== 'GET' && req.headers['content-type'] !== 'application/json') {
       return sendJson(415, { error: 'Send application/json' })
     }
@@ -161,9 +173,26 @@ export function createDashboard(d: {
       const page = req.method === 'GET' && PAGES.get(url.pathname)
       if (page) {
         res.writeHead(200, { 'content-type': page.type })
-        return res.end(page.body)
+        return res.end(page.body) // open to all: it is only the program, which is public anyway
       }
-      if (req.method === 'GET' && url.pathname === '/api/media') {
+      const action = `${req.method} ${url.pathname}`
+      const setCookie = (value: string, seconds: number) => res.setHeader('set-cookie',
+        `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`)
+      if (action === 'POST /api/sign-in') {
+        const { username, password } = SignInBody.parse(await readBody(req, 10_000))
+        setCookie(await auth.signIn(username, password), SESSION_DAYS * 24 * 3600)
+        return sendJson(200, undefined)
+      }
+      const token = req.headers.cookie?.match(new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`))?.[1]
+      const account = token && auth.accountOf(token)
+      if (!token || !account) return sendJson(401, { error: 'Sign in again' })
+      if (action === 'POST /api/sign-out') {
+        auth.signOut(token)
+        setCookie('', 0)
+        return sendJson(200, undefined)
+      }
+      if (account.role !== 'admin' && !FOR_AGENTS.has(action)) return sendJson(403, { error: 'Only administrators can do this' })
+      if (action === 'GET /api/media') {
         const id = url.searchParams.get('id') ?? ''
         const type = d.db.message(id)?.media
         const data = type && await d.assistant.file(id)
@@ -177,11 +206,12 @@ export function createDashboard(d: {
         })
         return res.end(partial ? data.subarray(start, end + 1) : data)
       }
-      const route = routes[`${req.method} ${url.pathname}`]
+      const route = routes[action]
       if (!route) return sendJson(404, { error: 'Not found' })
-      sendJson(200, await route(req, url))
+      sendJson(200, await route(req, url, account))
     } catch (e) {
       if (e instanceof z.ZodError) return sendJson(400, { error: e.issues[0]?.message ?? 'Invalid data' })
+      if (e instanceof HttpError) return sendJson(e.status, { error: e.message })
       if (e instanceof SyntaxError) return sendJson(400, { error: 'Invalid JSON' })
       console.error('Dashboard error:', e)
       sendJson(500, { error: e instanceof Error ? e.message : 'Internal error' })

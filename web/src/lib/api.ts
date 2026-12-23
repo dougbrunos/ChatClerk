@@ -1,29 +1,38 @@
 import type { Attachment } from './attachment.ts'
 import type { Reply } from '../../../src/assistant.ts'
-import type { Contact, Database, Gap, Message, Settings } from '../../../src/database.ts'
+import type { Account, Contact, Database, Gap, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
 export { MODELS, isGemini } from '../../../src/models.ts'
-export type { Contact, Gap, Message, Settings }
+export type { Account, Contact, Gap, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export const isPaused = (c: Conversation) => c.paused_until > Date.now()
 /** Until someone replies or returns it to the bot, even if the pause has ended. */
 export const needsHelp = (c: Conversation) => !!c.reason
-export type State = WhatsAppState & { settings: Settings; geminiKey: boolean; conversations: Conversation[] }
+export type State = WhatsAppState & { account: Account; settings: Settings; geminiKey: boolean; conversations: Conversation[] }
 export type Usage = ReturnType<Database['usageSince']> & { model: string; apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }
 export type RehearsalMessage = { author: 'customer' | 'bot'; text: string }
+
+export class SignedOut extends Error {}
 
 async function call<T = unknown>(method: string, route: string, data?: unknown): Promise<T> {
   const r = await fetch(`/api/${route}`, {
     method, headers: { 'content-type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data),
   })
   const body = await r.json()
+  if (r.status === 401) throw new SignedOut(body.error)
   if (!r.ok) throw new Error(body.error)
   return body
 }
 
 export const api = {
+  signIn: (username: string, password: string) => call('POST', 'sign-in', { username, password }),
+  signOut: () => call('POST', 'sign-out', {}),
+  accounts: () => call<Account[]>('GET', 'accounts'),
+  addAccount: (account: Omit<Account, 'id'> & { password: string }) => call('POST', 'account', account),
+  editAccount: (account: Account & { password?: string }) => call('PUT', 'account', account),
+  removeAccount: (id: number) => call('DELETE', 'account', { id }),
   state: () => call<State>('GET', 'state'),
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
   usage: (since: number, model?: string) => call<Usage>('GET', `usage?since=${since}${model ? `&model=${encodeURIComponent(model)}` : ''}`),

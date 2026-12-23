@@ -35,8 +35,8 @@ export function MessageList({ messages, footer, ...props }: Props) {
                   {dayOf(m.sent_at) === dayOf(Date.now()) ? t('Today') : new Date(m.sent_at!).toLocaleDateString(locale, { dateStyle: 'long' })}
                 </p>
               )}
-              {(newDay || m.author !== previous?.author) && (
-                <p className={cn('mt-3 px-1 text-xs text-muted-foreground', m.author !== 'customer' && 'self-end')}>{t(AUTHOR[m.author])}</p>
+              {(newDay || m.author !== previous?.author || m.sender !== previous?.sender) && (
+                <p className={cn('mt-3 px-1 text-xs text-muted-foreground', m.author !== 'customer' && 'self-end')}>{t(AUTHOR[m.author])}{m.sender && `: ${m.sender}`}</p>
               )}
               <div className={cn('w-fit max-w-[85%] rounded-2xl px-3.5 py-2 leading-relaxed wrap-anywhere whitespace-pre-wrap md:max-w-[75%]', BUBBLE[m.author])}>
                 {m.id && m.media ? <Media id={m.id} type={m.media} text={m.text} /> : media(m.text)}

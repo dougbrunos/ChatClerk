@@ -78,13 +78,14 @@ test('a reply from the dashboard is sent, silences the bot and is not duplicated
   const c = scenario({}, async () => { await sleep(40); return ok('too late') })
   c.receive('hi')
   await sleep(25)
-  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia')
+  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia', undefined, 'Bia')
   const saved = c.db.history(CUSTOMER).at(-1)!
   c.receive(saved.text, { id: saved.id, author: 'team' })
   c.receive('thanks')
   await sleep(100)
-  assert.deepEqual(c.sent, ['Hi, this is Bia'])
+  assert.deepEqual(c.sent, ['*Bia* : Hi, this is Bia'])
   assert.deepEqual(c.db.history(CUSTOMER).map((m) => m.author), ['customer', 'team', 'customer'])
+  assert.equal(c.db.history(CUSTOMER)[1]!.sender, 'Bia') // the echo doesn't erase who replied
 })
 
 test('a dashboard reply that fails is reported and not kept as sent', async () => {
@@ -285,4 +286,17 @@ test('the team sends images and voice; a failure leaves nothing behind', async (
   c.failure.send = true
   await assert.rejects(c.assistant.sendAsTeam(CUSTOMER, '', image))
   assert.deepEqual([c.db.history(CUSTOMER).length, c.files.size], [2, 2])
+})
+
+test('the name goes with the text and in captions, but not with voice', async () => {
+  const c = scenario()
+  c.db.touch(CUSTOMER, 'j')
+  const image = { image: Buffer.from('photo'), thumbnail: '', width: 1, height: 1 }
+  await c.assistant.sendAsTeam(CUSTOMER, 'hi', undefined, 'Maria Joaquina')
+  await c.assistant.sendAsTeam(CUSTOMER, 'look', image, 'Maria Joaquina')
+  await c.assistant.sendAsTeam(CUSTOMER, '', image, 'Maria Joaquina')
+  await c.assistant.sendAsTeam(CUSTOMER, '', { voice: Buffer.from('voice') }, 'Maria Joaquina')
+  await c.assistant.sendAsTeam(CUSTOMER, 'hi') // the admin user has no name
+  assert.deepEqual(c.sent, ['*Maria Joaquina* : hi', '*Maria Joaquina* : look', '*Maria Joaquina*', '', 'hi'])
+  assert.equal(c.db.history(CUSTOMER)[0]!.text, 'hi') // the dashboard shows the name by itself
 })

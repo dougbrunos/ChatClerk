@@ -31,14 +31,17 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 ```sh
 git clone https://github.com/dougbrunos/ChatClerk.git
 cd ChatClerk
+cp .env.example .env
+chmod 600 .env   # only your user can read it
 ```
+
+Open `.env` and set `DASHBOARD_PASSWORD`, with at least 8 characters. ChatClerk doesn't start without it.
 
 ### With Docker
 
 ```sh
 docker compose up -d --build
 docker compose exec chatclerk claude auth login   # only to use Claude without an API key
-docker compose exec chatclerk cat data/password.txt
 ```
 
 ### Without Docker (Node 24 or newer)
@@ -50,7 +53,7 @@ npm ci
 npm start
 ```
 
-Open <http://localhost:3333> with any username and the password shown in the terminal (also in `data/password.txt`).
+Open <http://localhost:3333> and sign in as `admin` with the password you chose.
 
 ## Getting started
 
@@ -59,7 +62,8 @@ Open <http://localhost:3333> with any username and the password shown in the ter
 3. Scan the QR code with your phone.
 4. In **Settings**, start in **Testing** mode with only your own number. Turn it on for everyone once you're happy with it.
 5. In **Team**, add the contacts to alert and the subjects each one handles. Names and subjects go to the AI; numbers don't.
-6. In **Settings**, turn on alerts in this browser and, if you like, set a daily spending limit.
+6. Also in **Team**, give access to whoever will use the dashboard.
+7. In **Settings**, turn on alerts in this browser and, if you like, set a daily spending limit.
 
 If the number uses WhatsApp Business, turn off its automatic greeting and away messages: ChatClerk mistakes them for replies from your team and goes quiet.
 
@@ -112,6 +116,13 @@ Google only reports tokens, so ChatClerk works out the cost from the prices in `
 - It has already replied 20 times in one hour in the same conversation. This prevents endless bot-to-bot chats.
 - It is a group, status or channel.
 
+## Dashboard access
+
+- **Administrators** do everything. **Attendants** only read and answer conversations. Each person signs in with a username and has a name, which customers see before their replies: `*Maria Joaquina* : Hello!`. Voice messages, the `admin` user and replies from the phone go without a name.
+- The `admin` user always exists, with the password from `DASHBOARD_PASSWORD`, in `.env`. Changing it signs everyone out. People can't change their own password: an administrator does it in **Team**.
+- Five wrong passwords lock that user's sign-in for 5 minutes. Sessions last 30 days.
+- The dashboard only opens on this machine. For access from elsewhere, use a VPN or an HTTPS proxy: without them, passwords travel unprotected.
+
 ## Data and privacy
 
 Everything is stored in `data/` (with Docker, in the `dados` volume): WhatsApp session, conversations, with their images and audio, and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to the chosen AI, Anthropic's or Google's, to generate replies and are kept until you delete them, one by one, from the dashboard. Images sent from the dashboard lose hidden data, such as where the photo was taken. Account for this in your privacy policy (GDPR, LGPD or similar).
@@ -135,6 +146,7 @@ npm run check
 | `src/models.ts` | Models offered in the dashboard |
 | `src/whatsapp.ts` | WhatsApp connection (Baileys) |
 | `src/dashboard.ts` | Dashboard server |
+| `src/auth.ts` | Accounts, passwords and sessions |
 | `web/` | Dashboard (React, Tailwind, shadcn/ui) |
 | `src/database.ts` | SQLite |
 

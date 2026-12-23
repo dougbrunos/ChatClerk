@@ -50,6 +50,9 @@ export function normalize(number: string) {
   return number.replace(/\D/g, '').replace(/^(55\d{2})9(\d{8})$/, '$1$2')
 }
 
+/** What the customer receives when someone replies from the dashboard: their name in bold, then the text. */
+export const signed = (text: string, sender = '') => !sender ? text : text ? `*${sender}* : ${text}` : `*${sender}*`
+
 export function createAssistant(
   db: Database,
   respond: Responder,
@@ -224,8 +227,8 @@ export function createAssistant(
   }
 
   return {
-    /** A person replies from the dashboard. Trying to send already takes over the conversation. */
-    async sendAsTeam(chat: string, text: string, attachment?: Attachment) {
+    /** A person, the `sender`, replies from the dashboard. Trying to send already takes over the conversation. */
+    async sendAsTeam(chat: string, text: string, attachment?: Attachment, sender = '') {
       const conversation = db.conversation(chat)
       if (!conversation) throw new Error('Conversation not found')
       clearTimeout(timers.get(chat))
@@ -235,13 +238,13 @@ export function createAssistant(
       const id = channel.newId()
       const voice = attachment && 'voice' in attachment
       db.save({
-        id, chat, author: 'team', sent_at: Date.now(),
+        id, chat, sender, author: 'team', sent_at: Date.now(),
         text: voice ? '[audio]' : attachment ? `[image] ${text}`.trim() : text,
         media: voice ? VOICE : attachment ? 'image/jpeg' : '',
       })
       try {
         if (attachment) store.save(id, 'voice' in attachment ? attachment.voice : attachment.image)
-        await channel.send(conversation.jid, text, id, attachment)
+        await channel.send(conversation.jid, voice ? '' : signed(text, sender), id, attachment) // voice messages can't carry text
       } catch (e) {
         db.remove(id)
         store.remove(id)

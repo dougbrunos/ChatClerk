@@ -7,14 +7,13 @@ services:
       ANTHROPIC_API_KEY:
       GEMINI_API_KEY:
       MODEL:
-      DASHBOARD_PASSWORD:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-${PAINEL_SENHA:?set DASHBOARD_PASSWORD in the .env file, with at least 8 characters}}
       TRANSCRIPTION_URL:
       TRANSCRIPTION_KEY:
       TRANSCRIPTION_MODEL:
       TRANSCRIPTION_LANGUAGE:
       # Names used by 0.1.0, still accepted.
       MODELO:
-      PAINEL_SENHA:
     ports:
       # This machine only. For outside access, use a VPN or an HTTPS proxy.
       - "127.0.0.1:${PORT:-${PORTA:-3333}}:3333"

@@ -10,31 +10,83 @@ import { mediaOf, textOf } from '../src/whatsapp.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'chatclerk-'))
 const db = openDatabase(':memory:')
-const sent: string[][] = []
+const sent: string[][] = [], senders: (string | undefined)[] = []
 const dashboard = createDashboard({
   password: 'sec:ret', knowledge: folder, db,
   respond: async () => ({ reply: 'hi', handoff: false, reason: '' }),
-  assistant: { sendAsTeam: async (chat, text, file) => { sent.push([chat, text, ...(file ? Object.keys(file) : [])]) }, forget: (chat) => db.forget(chat), file: async (id) => id === 'gone' ? undefined : Buffer.from('0123456789') },
+  assistant: { sendAsTeam: async (chat, text, file, sender) => { sent.push([chat, text, ...(file ? Object.keys(file) : [])]); senders.push(sender) }, forget: (chat) => db.forget(chat), file: async (id) => id === 'gone' ? undefined : Buffer.from('0123456789') },
   whatsapp: { state: () => ({ connection: 'qr', qr: 'abc' }), logout: async () => {} },
 })
-let base = ''
+let base = '', admin = ''
 before(async () => {
   writeFileSync(join(folder, 'company.md'), 'a')
   await new Promise<void>((r) => dashboard.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${(dashboard.address() as AddressInfo).port}`
+  admin = await cookieOf('admin', 'sec:ret')
 })
 after(() => dashboard.close())
 
-const request = (route: string, { password = 'sec:ret', ...o }: RequestInit & { password?: string } = {}) =>
-  fetch(base + route, { ...o, headers: { 'content-type': 'application/json', authorization: `Basic ${btoa(`x:${password}`)}`, ...o.headers } })
+const request = (route: string, { cookie = admin, ...o }: RequestInit & { cookie?: string } = {}) =>
+  fetch(base + route, { ...o, headers: { 'content-type': 'application/json', cookie, ...o.headers } })
+const signIn = (username: string, password: string) => request('/api/sign-in', { method: 'POST', cookie: '', body: JSON.stringify({ username, password }) })
+const cookieOf = async (name: string, password: string) => (await signIn(name, password)).headers.get('set-cookie')!.split(';')[0]!
 const put = (route: string, d: unknown) => request(route, { method: 'PUT', body: JSON.stringify(d) })
 
-test('requires the password everywhere', async () => {
-  for (const r of ['/', '/api/state', '/api/messages?chat=1']) {
+test('requires signing in for all data', async () => {
+  for (const r of ['/api/state', '/api/messages?chat=1', '/api/accounts', '/api/files']) {
     assert.equal((await fetch(base + r)).status, 401)
-    assert.equal((await request(r, { password: 'wrong' })).status, 401)
+    assert.equal((await request(r, { cookie: 'chatclerk_session=wrong' })).status, 401)
     assert.equal((await request(r)).status, 200)
   }
+  const cookie = (await signIn('Admin', 'sec:ret')).headers.get('set-cookie')!
+  assert.match(cookie, /HttpOnly; SameSite=Strict/)
+  const mine = cookie.split(';')[0]!
+  assert.equal((await request('/api/sign-out', { method: 'POST', body: '{}', cookie: mine })).status, 200)
+  assert.equal((await request('/api/state', { cookie: mine })).status, 401)
+})
+
+test('agents handle conversations and nothing else; changes to their account apply at once', async () => {
+  const write = (method: string, body: unknown) => request('/api/account', { method, body: JSON.stringify(body) })
+  const bia = { username: 'bia', name: 'Bia Souza', role: 'agent', password: 'long enough' }
+  assert.deepEqual([(await write('POST', { ...bia, password: 'short' })).status, (await write('POST', { ...bia, username: 'ADMIN' })).status, (await write('POST', { ...bia, username: 'bia souza' })).status, (await write('POST', { ...bia, name: 'B*a' })).status], [400, 400, 400, 400])
+  assert.equal((await write('POST', bia)).status, 200)
+  assert.equal((await write('POST', { ...bia, username: 'Bia' })).status, 400)
+  const [saved] = await (await request('/api/accounts')).json()
+  assert.deepEqual(Object.keys(saved), ['id', 'username', 'name', 'role'])
+  assert.doesNotMatch(db.passwordOf(saved.id)!, /long enough/)
+
+  let cookie = await cookieOf('bia', 'long enough')
+  const { teamNumber } = db.settings()
+  db.saveSettings({ ...db.settings(), teamNumber: '5549911112222' })
+  const state = await (await request('/api/state', { cookie })).json()
+  assert.deepEqual([state.account.role, state.qr, state.settings.teamNumber], ['agent', undefined, ''])
+  db.saveSettings({ ...db.settings(), teamNumber })
+  const post = (route: string, method = 'POST') => request(route, { method, cookie, body: JSON.stringify({ chat: '55', text: 'hi' }) })
+  assert.equal((await post('/api/send')).status, 200)
+  assert.equal(senders.at(-1), 'Bia Souza')
+  sent.length = 0
+  for (const [route, method] of [['settings', 'PUT'], ['forget', 'POST'], ['logout', 'POST'], ['simulate', 'POST'], ['file', 'PUT'], ['account', 'POST'], ['account', 'PUT']]) {
+    assert.equal((await post(`/api/${route}`, method)).status, 403, route)
+  }
+  for (const route of ['usage?since=0', 'files', 'gaps', 'accounts']) assert.equal((await request(`/api/${route}`, { cookie })).status, 403, route)
+
+  const { password: _, ...same } = { ...bia, id: saved.id }
+  await write('PUT', { ...same, role: 'admin' })
+  assert.equal((await request('/api/files', { cookie })).status, 200)
+  await write('PUT', { ...same, password: 'another one' })
+  assert.equal((await request('/api/state', { cookie })).status, 401)
+  assert.equal((await signIn('Bia', 'long enough')).status, 401)
+  cookie = await cookieOf('Bia', 'another one')
+  await write('DELETE', { id: saved.id })
+  assert.equal((await request('/api/state', { cookie })).status, 401)
+  assert.equal((await signIn('Bia', 'another one')).status, 401)
+})
+
+test('locks an account after five wrong passwords, even all at once, without signing anyone out', async () => {
+  const wrong = await Promise.all(Array.from({ length: 8 }, () => signIn('admin', 'wrong')))
+  assert.deepEqual(wrong.map((r) => r.status).sort(), [401, 401, 401, 401, 401, 429, 429, 429])
+  assert.equal((await signIn('admin', 'sec:ret')).status, 429)
+  assert.equal((await request('/api/state')).status, 200)
 })
 
 test('rejects forms from other sites', async () => {
@@ -138,7 +190,6 @@ test('serves the built page and its files, and nothing else', async () => {
     const r = await request(f)
     assert.equal(r.status, 200, f)
     assert.match(r.headers.get('content-type')!, types[f.split('.').at(-1) as keyof typeof types])
-    assert.equal((await fetch(base + f)).status, 401)
   }
   assert.equal((await request('/assets/..%2f..%2fpackage.json')).status, 404)
 })

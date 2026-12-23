@@ -89,7 +89,7 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
         </ul>
       </section>
       {selected
-        ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect}
+        ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect} canDelete={state.account.role === 'admin'}
             draft={drafts[selected.chat] ?? { text: '' }} setDraft={(change) => setDrafts((all) => ({ ...all, [selected.chat]: { ...(all[selected.chat] ?? { text: '' }), ...change } }))} />
         : qr ? <Connect qr={qr} />
         : <div className="hidden md:block"><Empty title={t('Choose a conversation.')} text={t('You can read the history, reply and take over from the bot.')} /></div>}
@@ -129,11 +129,11 @@ function Connect({ qr }: { qr: string }) {
 
 type Draft = { text: string; attachment?: Attachment }
 type ThreadProps = {
-  conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean
+  conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean; canDelete: boolean
   draft: Draft; setDraft: (change: Partial<Draft>) => void
 }
 
-function Thread({ conversation: c, status, refresh, close, mustConnect, draft, setDraft }: ThreadProps) {
+function Thread({ conversation: c, status, refresh, close, mustConnect, canDelete, draft, setDraft }: ThreadProps) {
   const { t, locale } = useText()
   const attempt = useAttempt()
   const confirm = useConfirm()
@@ -184,7 +184,7 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, draft, s
           <Button variant="ghost" size="icon-lg" aria-label={t('Back')} className={cn('-ml-2', !mustConnect && 'md:hidden')} onClick={close}><ArrowLeftIcon /></Button>
           <Hex className={cn('hidden sm:grid', status.hex)}><status.icon /></Hex>
         </>}>
-        <Button variant="ghost" size="icon-lg" aria-label={t('Delete conversation')} title={t('Delete conversation')} onClick={forget}><Trash2Icon /></Button>
+        {canDelete && <Button variant="ghost" size="icon-lg" aria-label={t('Delete conversation')} title={t('Delete conversation')} onClick={forget}><Trash2Icon /></Button>}
         <Button variant={withTeam ? 'default' : 'outline'} size="lg" onClick={() => attempt(async () => { await (withTeam ? api.resume(c.chat) : api.pause(c.chat)); await refresh() })}>
           {withTeam ? t('Return to bot') : t('Take over')}
         </Button>
