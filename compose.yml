@@ -1,0 +1,17 @@
+services:
+  chatclerk:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      ANTHROPIC_API_KEY:
+      MODELO:
+      PAINEL_SENHA:
+    ports:
+      # Só nesta máquina. Para acessar de fora, use VPN ou um proxy com HTTPS.
+      - "127.0.0.1:${PORTA:-3333}:3333"
+    volumes:
+      - dados:/app/dados
+
+volumes:
+  dados:

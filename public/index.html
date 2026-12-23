@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatClerk</title>
+<style>
+:root { color-scheme: light dark; --fundo: light-dark(#f5f6f4, #141715); --caixa: light-dark(#fff, #1d211e);
+  --texto: light-dark(#1b211d, #e8ece9); --fraco: light-dark(#59635c, #a0aba3); --linha: light-dark(#d9ded9, #333a35);
+  --acento: light-dark(#0b6b45, #58c492); --sobre: light-dark(#fff, #0d1a13); --alerta: light-dark(#9a3d00, #ffae70); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 system-ui, sans-serif; }
+header, main { max-width: 1040px; margin: 0 auto; padding: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 12px; }
+#situacao { color: var(--fraco); margin-right: auto; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; border-bottom: 1px solid var(--linha); }
+nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--fraco); }
+nav button[aria-current=page] { border-color: var(--acento); color: var(--texto); font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--caixa); border: 1px solid var(--linha); border-radius: 6px; padding: 8px 12px; }
+button { cursor: pointer; min-height: 42px; } button:disabled { opacity: .55; cursor: default; }
+button.forte { background: var(--acento); border-color: var(--acento); color: var(--sobre); font-weight: 600; }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+input, textarea, select { width: 100%; } textarea { resize: vertical; }
+label { display: block; font-weight: 600; margin-bottom: 4px; } .campo { margin-bottom: 20px; max-width: 560px; }
+.dica { color: var(--fraco); font-size: .9rem; margin: 4px 0 0; }
+.caixa { background: var(--caixa); border: 1px solid var(--linha); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.duas { display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 720px) { .duas { grid-template-columns: 1fr; } }
+.lista { list-style: none; margin: 0; padding: 0; } .lista button { width: 100%; text-align: left; margin-bottom: 6px; }
+.lista button[aria-pressed=true] { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.lista span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista .dica { margin: 0; } .chama { color: var(--alerta); font-weight: 600; }
+.falas { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+.fala { max-width: 80%; padding: 8px 12px; border: 1px solid var(--linha); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fala small { display: block; color: var(--fraco); } .fala.nossa { align-self: flex-end; background: var(--fundo); }
+.linha { display: flex; gap: 8px; align-items: end; } .linha > :first-child { flex: 1; }
+#aviso { position: fixed; bottom: 16px; left: 50%; translate: -50%; background: var(--texto); color: var(--fundo); padding: 10px 16px; border-radius: 6px; }
+#aviso:empty { display: none; } [hidden] { display: none !important; } #qr { display: block; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ChatClerk</h1><span id="situacao" role="status">Carregando…</span>
+  <nav aria-label="Seções">
+    <button data-aba="conversas">Conversas</button><button data-aba="testar">Testar</button>
+    <button data-aba="conhecimento">Conhecimento</button><button data-aba="ajustes">Ajustes</button>
+  </nav>
+</header>
+<main>
+  <section id="conectar" class="caixa" hidden>
+    <h2>Conecte o WhatsApp</h2>
+    <p>No celular: WhatsApp › Aparelhos conectados › Conectar um aparelho. Use um número separado, nunca o principal da empresa.</p>
+    <img id="qr" width="280" height="280" alt="QR Code para conectar o WhatsApp">
+  </section>
+  <section id="conversas" class="duas" hidden>
+    <ul id="lista" class="lista" aria-label="Conversas"></ul>
+    <div class="caixa" id="conversa"><p id="vazio">Escolha uma conversa.</p>
+      <div id="aberta" hidden><h2 id="titulo"></h2><p id="motivo" class="chama"></p><div id="falas" class="falas" tabindex="0" aria-label="Mensagens"></div>
+        <button id="alternar"></button><p class="dica">Para responder, use o WhatsApp no celular. O robô se cala nessa conversa por 12 horas.</p></div>
+    </div>
+  </section>
+  <section id="testar" class="caixa" hidden>
+    <h2>Converse com o robô sem usar o WhatsApp</h2>
+    <div id="ensaio" class="falas" aria-live="polite"></div>
+    <form id="formTeste" class="linha"><div><label for="pergunta">Mensagem do cliente</label><input id="pergunta" required maxlength="4000" autocomplete="off"></div>
+      <button class="forte">Enviar</button><button type="button" id="limpar">Recomeçar</button></form>
+  </section>
+  <section id="conhecimento" class="caixa" hidden>
+    <h2>O que o robô sabe</h2>
+    <div class="linha campo"><div><label for="arquivo">Arquivo</label><select id="arquivo"></select></div><button id="novo">Novo arquivo</button></div>
+    <label for="conteudo">Conteúdo</label><textarea id="conteudo" rows="18" spellcheck="true"></textarea>
+    <p class="dica">O robô só responde com o que está escrito aqui. Vale a partir da próxima mensagem.</p>
+    <p><button id="salvarArquivo" class="forte">Salvar arquivo</button></p>
+  </section>
+  <section id="ajustes" class="caixa" hidden>
+    <h2>Ajustes</h2>
+    <form id="formAjustes">
+      <div class="campo"><label for="modo">Robô</label><select id="modo">
+        <option value="desligado">Desligado: não responde ninguém</option><option value="teste">Teste: só os números abaixo</option>
+        <option value="ligado">Ligado: responde todas as conversas individuais</option></select></div>
+      <div class="campo"><label for="numerosTeste">Números de teste</label><textarea id="numerosTeste" rows="3" inputmode="numeric"></textarea><p class="dica">Um por linha, com DDI e DDD. Ex.: 5549999998888</p></div>
+      <div class="campo"><label for="numeroEquipe">Número que recebe os avisos</label><input id="numeroEquipe" inputmode="numeric"><p class="dica">Recebe uma mensagem quando alguém precisa de atendimento. O robô não responde a esse número, exceto no modo teste, se ele estiver na lista.</p></div>
+      <button class="forte">Salvar ajustes</button>
+    </form>
+    <p><button id="sair" hidden>Desconectar WhatsApp</button></p>
+  </section>
+</main>
+<div id="aviso" role="alert"></div>
+<script>
+const $ = (id) => document.getElementById(id)
+const abas = ['conversas', 'testar', 'conhecimento', 'ajustes']
+const autores = { cliente: 'Cliente', robo: 'Robô', equipe: 'Equipe' }
+let estado, chat, arquivos = [], ensaio = [], timerAviso
+
+function avisar(t) { $('aviso').textContent = t; clearTimeout(timerAviso); timerAviso = setTimeout(() => $('aviso').textContent = '', 5000) }
+async function api(metodo, rota, dados) {
+  const r = await fetch('/api/' + rota, { method: metodo, headers: { 'content-type': 'application/json' }, body: dados && JSON.stringify(dados) })
+  const j = await r.json()
+  if (!r.ok) throw new Error(j.erro)
+  return j
+}
+const tentar = (f) => async (e) => { e?.preventDefault?.(); try { await f(e) } catch (erro) { avisar('Não deu certo: ' + erro.message) } }
+function el(tag, texto, classe) { const n = document.createElement(tag); n.textContent = texto; if (classe) n.className = classe; return n }
+function falas(alvo, lista) {
+  alvo.replaceChildren(...lista.map((m) => {
+    const n = el('div', '', 'fala' + (m.autor === 'cliente' ? '' : ' nossa'))
+    n.append(el('small', autores[m.autor] + (m.quando ? ' · ' + new Date(m.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')), m.texto)
+    return n
+  }))
+  alvo.scrollTop = alvo.scrollHeight
+}
+const pausada = (c) => c.pausado_ate > Date.now()
+const situacao = (c) => !pausada(c) ? (estado.ajustes.modo === 'desligado' ? 'Robô desligado' : 'Robô atendendo') : c.motivo ? 'Precisa de atendimento' : 'Equipe atendendo'
+
+let retrato = ''
+const mostrarQr = () => $('conectar').hidden = !estado?.qr || $('conversas').hidden
+async function atualizar() {
+  estado = await api('GET', 'estado')
+  const modo = { desligado: 'robô desligado', teste: 'robô em teste', ligado: 'robô ligado' }[estado.ajustes.modo]
+  $('situacao').textContent = { conectando: 'Conectando ao WhatsApp…', qr: 'WhatsApp não conectado', conectado: `Conectado: ${estado.numero ?? ''}`,
+    substituido: 'Sessão aberta em outro lugar. Feche a outra e reinicie o ChatClerk' }[estado.conexao] + ' · ' + modo
+  mostrarQr()
+  if (estado.qr && $('qr').src !== estado.qr) $('qr').src = estado.qr
+  $('sair').hidden = estado.conexao !== 'conectado'
+  const novo = JSON.stringify([estado.conversas, chat, estado.ajustes.modo, estado.conversas.map(pausada)])
+  if (novo === retrato) return
+  retrato = novo
+  const foco = document.activeElement?.dataset?.chat
+  $('lista').replaceChildren(...estado.conversas.map((c) => {
+    const li = document.createElement('li'), b = document.createElement('button')
+    b.dataset.chat = c.chat; b.setAttribute('aria-pressed', c.chat === chat)
+    b.append(el('span', c.nome || c.chat), el('span', c.ultima, 'dica'), el('span', situacao(c), pausada(c) && c.motivo ? 'chama' : 'dica'))
+    b.onclick = () => { chat = c.chat; tentar(atualizar)() }
+    li.append(b); return li
+  }))
+  if (!estado.conversas.length) $('lista').append(el('li', 'Nenhuma conversa ainda. ' + {
+    desligado: 'O robô está desligado. Em Ajustes, escolha Teste ou Ligado.',
+    teste: 'No modo teste, só aparecem as mensagens que os números de teste enviarem para o número conectado.',
+    ligado: 'As mensagens que chegarem a partir de agora aparecem aqui.' }[estado.ajustes.modo]))
+  if (foco) document.querySelector(`[data-chat="${CSS.escape(foco)}"]`)?.focus()
+  const c = estado.conversas.find((c) => c.chat === chat)
+  $('aberta').hidden = !c; $('vazio').hidden = !!c
+  if (!c) return
+  $('titulo').textContent = c.nome ? `${c.nome} (${c.chat})` : c.chat
+  $('motivo').textContent = pausada(c) && c.motivo ? 'Motivo: ' + c.motivo : ''
+  $('alternar').textContent = pausada(c) ? 'Devolver ao robô' : 'Assumir conversa'
+  $('alternar').onclick = tentar(async () => { await api('POST', pausada(c) ? 'devolver' : 'pausar', { chat }); await atualizar() })
+  falas($('falas'), await api('GET', 'mensagens?chat=' + encodeURIComponent(chat)))
+}
+
+function mostrarArquivo(nome) {
+  $('arquivo').replaceChildren(...arquivos.map((a) => el('option', a.nome)))
+  $('arquivo').value = nome
+  $('conteudo').value = arquivos.find((a) => a.nome === nome)?.conteudo ?? ''
+}
+const sujo = () => arquivos.length && $('conteudo').value !== arquivos.find((a) => a.nome === atual)?.conteudo
+let atual
+function trocar(nome) {
+  if (sujo() && !confirm('Descartar as mudanças não salvas?')) { $('arquivo').value = atual; return false }
+  atual = nome; mostrarArquivo(nome); return true
+}
+$('arquivo').onchange = () => trocar($('arquivo').value)
+$('novo').onclick = () => {
+  const nome = prompt('Nome do arquivo (ex.: precos)')?.trim().replace(/\.md$/, '')
+  if (!nome) return
+  const completo = nome.replace(/\s+/g, '-') + '.md'
+  if (arquivos.some((a) => a.nome === completo)) return trocar(completo)
+  arquivos.push({ nome: completo, conteudo: '' })
+  if (!trocar(completo)) arquivos.pop()
+}
+$('salvarArquivo').onclick = tentar(async () => {
+  const conteudo = $('conteudo').value
+  await api('PUT', 'arquivo', { nome: atual, conteudo })
+  arquivos.find((a) => a.nome === atual).conteudo = conteudo; avisar('Arquivo salvo.')
+})
+window.onbeforeunload = (e) => { if (sujo()) e.preventDefault() }
+
+$('formTeste').onsubmit = tentar(async () => {
+  const texto = $('pergunta').value.trim(), botao = $('formTeste').querySelector('.forte')
+  if (!texto || botao.disabled) return
+  ensaio.push({ autor: 'cliente', texto }); falas($('ensaio'), ensaio); $('pergunta').value = ''
+  const rodada = ensaio
+  botao.disabled = true; botao.textContent = 'Respondendo…'
+  try {
+    const r = await api('POST', 'simular', { historico: ensaio.slice(-30) })
+    if (r.resposta) rodada.push({ autor: 'robo', texto: r.resposta })
+    if (rodada !== ensaio) return
+    falas($('ensaio'), ensaio)
+    if (r.transferir) { $('ensaio').append(el('p', 'Chamaria a equipe. Motivo: ' + r.motivo, 'chama')); $('ensaio').scrollTop = 1e9 }
+  } catch (e) { rodada.pop(); $('pergunta').value = texto; if (rodada === ensaio) falas($('ensaio'), ensaio); throw e }
+  finally { botao.disabled = false; botao.textContent = 'Enviar' }
+})
+$('limpar').onclick = () => { ensaio = []; falas($('ensaio'), ensaio) }
+
+$('formAjustes').onsubmit = tentar(async () => {
+  const digitos = (s) => s.replace(/\D/g, ''), modo = $('modo').value
+  if (modo === 'ligado' && estado.ajustes.modo !== 'ligado' && !confirm('O robô vai responder a todas as conversas individuais deste número. Ligar?')) return
+  await api('PUT', 'ajustes', { modo, numerosTeste: $('numerosTeste').value.split(/[\n,;]/).map(digitos).filter(Boolean), numeroEquipe: digitos($('numeroEquipe').value) })
+  avisar('Ajustes salvos.'); await atualizar()
+})
+$('sair').onclick = tentar(async () => { if (confirm('Desconectar este número? Será preciso ler o QR Code de novo.')) { await api('POST', 'sair', {}); await atualizar() } })
+
+function abrir(aba) {
+  if (!abas.includes(aba)) aba = 'conversas'
+  for (const a of abas) $(a).hidden = a !== aba
+  mostrarQr()
+  for (const b of document.querySelectorAll('[data-aba]')) b.dataset.aba === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')
+}
+for (const b of document.querySelectorAll('[data-aba]')) b.onclick = () => { history.replaceState(0, '', '#' + b.dataset.aba); abrir(b.dataset.aba) }
+
+abrir(location.hash.slice(1))
+tentar(async () => {
+  await atualizar()
+  const a = estado.ajustes
+  $('modo').value = a.modo; $('numerosTeste').value = a.numerosTeste.join('\n'); $('numeroEquipe').value = a.numeroEquipe
+  arquivos = await api('GET', 'arquivos'); atual = arquivos[0]?.nome; mostrarArquivo(atual)
+})()
+setInterval(() => { if (!document.hidden) atualizar().catch(() => $('situacao').textContent = 'Sem contato com o ChatClerk. Ele está rodando?') }, 3000)
+</script>
+</body>
+</html>
