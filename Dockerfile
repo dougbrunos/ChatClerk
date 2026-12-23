@@ -7,8 +7,8 @@ RUN npm ci --omit=dev && npm cache clean --force \
   && claude --version
 COPY src ./src
 COPY public ./public
-COPY modelo ./modelo
-RUN mkdir dados && chown node:node dados
+COPY templates ./templates
+RUN mkdir data && chown node:node data
 USER node
-ENV HOST=0.0.0.0 DADOS=/app/dados CLAUDE_CONFIG_DIR=/app/dados/claude
+ENV HOST=0.0.0.0 DATA_DIR=/app/data CLAUDE_CONFIG_DIR=/app/data/claude
 CMD ["node", "src/index.ts"]

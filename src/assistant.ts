@@ -1,152 +1,165 @@
-import type { Autor, Banco, Mensagem } from './banco.ts'
+import type { Author, Database, Message } from './database.ts'
 
-export type Resposta = { resposta: string; transferir: boolean; motivo: string }
-export type Responder = (historico: Pick<Mensagem, 'autor' | 'texto'>[]) => Promise<Resposta>
-export type Entrada = Mensagem & { jid: string; nome?: string; autor: Exclude<Autor, 'robo'> }
-export type Canal = {
-  novoId(): string
-  enviar(jid: string, texto: string, id: string): Promise<void>
-  digitando(jid: string): Promise<void>
-  avisar(numero: string, texto: string, id: string): Promise<void>
+export type Reply = { reply: string; handoff: boolean; reason: string }
+export type Responder = (history: Pick<Message, 'author' | 'text'>[]) => Promise<Reply>
+export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'> }
+export type Channel = {
+  newId(): string
+  send(jid: string, text: string, id: string): Promise<void>
+  typing(jid: string): Promise<void>
+  notify(number: string, text: string, id: string): Promise<void>
 }
 
-const MINUTO = 60_000
-const HORA = 60 * MINUTO
-/** Mensagem mais velha que isso (o ChatClerk estava fora do ar) entra no histórico, mas fica para a equipe. */
-const VALIDADE = 10 * MINUTO
-const MAX_POR_HORA = 20
-const MAX_SIMULTANEAS = 2
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** Older messages (ChatClerk was offline) are kept in the history but left to the team. */
+const MAX_AGE = 10 * MINUTE
+const MAX_PER_HOUR = 20
+const MAX_CONCURRENT = 2
 
-/** Só dígitos e, no Brasil, sem o nono dígito: o WhatsApp usa as duas formas para o mesmo celular. */
-export function normalizar(numero: string) {
-  return numero.replace(/\D/g, '').replace(/^(55\d{2})9(\d{8})$/, '$1$2')
+/** What the team reads. Customers get Claude's reply, in their own language. */
+const TEXTS = {
+  pt: {
+    customer: 'Cliente', tooMany: 'muitas mensagens em uma hora', noAnswer: 'o robô não soube responder', failed: 'falha ao responder',
+    alert: (who: string, reason: string) => `ChatClerk: ${who} precisa de atendimento.\nMotivo: ${reason}`,
+  },
+  en: {
+    customer: 'Customer', tooMany: 'too many messages in one hour', noAnswer: "the bot didn't know how to reply", failed: 'failed to reply',
+    alert: (who: string, reason: string) => `ChatClerk: ${who} needs assistance.\nReason: ${reason}`,
+  },
 }
 
-export function criarAtendente(
-  banco: Banco,
-  responder: Responder,
-  canal: Canal,
-  { esperaMs = 6000, horasPausa = 12 } = {},
+/** Digits only and, in Brazil, without the ninth digit: WhatsApp uses both forms for the same phone. */
+export function normalize(number: string) {
+  return number.replace(/\D/g, '').replace(/^(55\d{2})9(\d{8})$/, '$1$2')
+}
+
+export function createAssistant(
+  db: Database,
+  respond: Responder,
+  channel: Channel,
+  { waitMs = 6000, pauseHours = 12 } = {},
 ) {
   const timers = new Map<string, NodeJS.Timeout>()
-  const ocupados = new Set<string>()
-  const fila: (() => void)[] = []
-  const avisos = new Set<string>()
-  let ativas = 0
+  const busy = new Set<string>()
+  const queue: (() => void)[] = []
+  const alerts = new Set<string>()
+  let active = 0
 
-  const pausada = (chat: string) => (banco.conversa(chat)?.pausado_ate ?? 0) > Date.now()
+  const texts = () => TEXTS[db.settings().language]
+  const isPaused = (chat: string) => (db.conversation(chat)?.paused_until ?? 0) > Date.now()
 
-  function atende(chat: string) {
-    const a = banco.ajustes()
-    // No teste vale a lista, mesmo que inclua o número dos avisos: quem testa sozinho usa o mesmo nos dois.
-    if (a.modo === 'teste') return a.numerosTeste.some((n) => normalizar(n) === normalizar(chat))
-    if (a.numeroEquipe && normalizar(a.numeroEquipe) === normalizar(chat)) return false
-    return a.modo === 'ligado'
+  function serves(chat: string) {
+    const s = db.settings()
+    // In test mode the list wins, even if it includes the alert number: solo testers use the same one for both.
+    if (s.mode === 'test') return s.testNumbers.some((n) => normalize(n) === normalize(chat))
+    if (s.teamNumber && normalize(s.teamNumber) === normalize(chat)) return false
+    return s.mode === 'on'
   }
 
-  async function comVaga<T>(f: () => Promise<T>) {
-    if (ativas >= MAX_SIMULTANEAS) await new Promise<void>((ok) => fila.push(ok))
-    else ativas++
+  async function withSlot<T>(f: () => Promise<T>) {
+    if (active >= MAX_CONCURRENT) await new Promise<void>((ok) => queue.push(ok))
+    else active++
     try {
       return await f()
     } finally {
-      const proximo = fila.shift()
-      if (proximo) proximo()
-      else ativas--
+      const next = queue.shift()
+      if (next) next()
+      else active--
     }
   }
 
-  function agendar(chat: string) {
+  function schedule(chat: string) {
     clearTimeout(timers.get(chat))
     timers.set(chat, setTimeout(() => {
       timers.delete(chat)
-      processar(chat).catch((e) => console.error(`[${chat}]`, e))
-    }, esperaMs))
+      handle(chat).catch((e) => console.error(`[${chat}]`, e))
+    }, waitMs))
   }
 
-  async function transferir(chat: string, motivo: string) {
-    banco.pausar(chat, Date.now() + horasPausa * HORA, motivo)
-    const { numeroEquipe } = banco.ajustes()
-    if (!numeroEquipe) return
-    const nome = banco.conversa(chat)?.nome || 'Cliente'
-    const id = canal.novoId()
-    avisos.add(id)
-    await canal.avisar(numeroEquipe, `ChatClerk: ${nome} (${chat}) precisa de atendimento.\nMotivo: ${motivo}`, id)
-      .catch((e) => console.error('Não consegui avisar a equipe:', e))
+  async function handOff(chat: string, reason: string) {
+    db.pause(chat, Date.now() + pauseHours * HOUR, reason)
+    const { teamNumber } = db.settings()
+    if (!teamNumber) return
+    const name = db.conversation(chat)?.name || texts().customer
+    const id = channel.newId()
+    alerts.add(id)
+    await channel.notify(teamNumber, texts().alert(`${name} (${chat})`, reason), id)
+      .catch((e) => console.error('Could not alert the team:', e))
   }
 
-  async function processar(chat: string) {
-    if (ocupados.has(chat) || pausada(chat) || !atende(chat)) return
-    ocupados.add(chat)
-    let ultima: string | undefined
+  async function handle(chat: string) {
+    if (busy.has(chat) || isPaused(chat) || !serves(chat)) return
+    busy.add(chat)
+    let last: string | undefined
     try {
-      if (banco.respostasDesde(chat, Date.now() - HORA) >= MAX_POR_HORA) {
-        return await transferir(chat, 'muitas mensagens em uma hora')
+      if (db.repliesSince(chat, Date.now() - HOUR) >= MAX_PER_HOUR) {
+        return await handOff(chat, texts().tooMany)
       }
-      const historico = banco.historico(chat)
-      ultima = historico.at(-1)?.id
-      const jid = banco.conversa(chat)!.jid
-      canal.digitando(jid).catch(() => {})
+      const history = db.history(chat)
+      last = history.at(-1)?.id
+      const jid = db.conversation(chat)!.jid
+      channel.typing(jid).catch(() => {})
 
-      const r = await comVaga(() => responder(historico))
+      const r = await withSlot(() => respond(history))
 
-      // A equipe pode ter respondido, ou o robô ter sido desligado, enquanto o Claude pensava.
-      if (pausada(chat) || !atende(chat)) return
+      // The team may have replied, or the bot may have been turned off, while Claude was thinking.
+      if (isPaused(chat) || !serves(chat)) return
 
-      const texto = r.resposta.trim()
-      if (texto) {
-        // Gravar antes de enviar: o eco desta mensagem não pode parecer resposta da equipe.
-        const id = canal.novoId()
-        banco.salvar({ id, chat, autor: 'robo', texto, quando: Date.now() })
+      const text = r.reply.trim()
+      if (text) {
+        // Save before sending: the echo of this message must not look like a reply from the team.
+        const id = channel.newId()
+        db.save({ id, chat, author: 'bot', text, sent_at: Date.now() })
         try {
-          await canal.enviar(jid, texto, id)
+          await channel.send(jid, text, id)
         } catch (e) {
-          banco.apagar(id)
+          db.remove(id)
           throw e
         }
       }
-      if (r.transferir || !texto) await transferir(chat, r.motivo || 'o robô não soube responder')
+      if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer)
     } catch (e) {
-      console.error(`[${chat}] falha ao responder:`, e)
-      await transferir(chat, 'falha ao responder')
+      console.error(`[${chat}] failed to reply:`, e)
+      await handOff(chat, texts().failed)
     } finally {
-      ocupados.delete(chat)
-      // Chegou mensagem do cliente enquanto o Claude pensava: responde numa nova rodada.
-      const historico = banco.historico(chat)
-      const visto = historico.findIndex((m) => m.id === ultima)
-      if (ultima && historico.slice(visto + 1).some((m) => m.autor === 'cliente')) agendar(chat)
+      busy.delete(chat)
+      // The customer wrote again while Claude was thinking: reply in a new round.
+      const history = db.history(chat)
+      const seen = history.findIndex((m) => m.id === last)
+      if (last && history.slice(seen + 1).some((m) => m.author === 'customer')) schedule(chat)
     }
   }
 
   return {
-    transferir,
-    receber(e: Entrada) {
-      if (avisos.delete(e.id)) return // eco do aviso que o próprio robô mandou
-      // Quem não é atendido também não tem a conversa gravada.
-      if (!atende(e.chat)) return
-      banco.tocar(e.chat, e.jid, e.nome)
-      if (!banco.salvar(e)) return
-      if (e.autor === 'equipe') {
-        clearTimeout(timers.get(e.chat))
-        timers.delete(e.chat)
-        const ate = Math.max(e.quando + horasPausa * HORA, banco.conversa(e.chat)!.pausado_ate)
-        banco.pausar(e.chat, ate, '')
+    handOff,
+    receive(m: Incoming) {
+      if (alerts.delete(m.id)) return // echo of an alert sent by the bot itself
+      // Conversations the bot doesn't serve aren't stored either.
+      if (!serves(m.chat)) return
+      db.touch(m.chat, m.jid, m.name)
+      if (!db.save(m)) return
+      if (m.author === 'team') {
+        clearTimeout(timers.get(m.chat))
+        timers.delete(m.chat)
+        const until = Math.max(m.sent_at + pauseHours * HOUR, db.conversation(m.chat)!.paused_until)
+        db.pause(m.chat, until, '')
         return
       }
-      if (Date.now() - e.quando > VALIDADE || pausada(e.chat)) return
-      agendar(e.chat)
+      if (Date.now() - m.sent_at > MAX_AGE || isPaused(m.chat)) return
+      schedule(m.chat)
     },
-    /** Ao conectar: retoma quem ficou sem resposta há pouco. */
-    retomar() {
-      for (const c of banco.lista()) {
-        if (c.ultimo_autor === 'cliente' && Date.now() - c.quando < VALIDADE && !timers.has(c.chat)) agendar(c.chat)
+    /** On connect: picks up customers who were recently left without a reply. */
+    resume() {
+      for (const c of db.list()) {
+        if (c.last_author === 'customer' && Date.now() - c.sent_at < MAX_AGE && !timers.has(c.chat)) schedule(c.chat)
       }
     },
-    parar() {
+    stop() {
       for (const t of timers.values()) clearTimeout(t)
       timers.clear()
     },
   }
 }
 
-export type Atendente = ReturnType<typeof criarAtendente>
+export type Assistant = ReturnType<typeof createAssistant>

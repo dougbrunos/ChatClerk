@@ -5,13 +5,16 @@ services:
     restart: unless-stopped
     environment:
       ANTHROPIC_API_KEY:
+      MODEL:
+      DASHBOARD_PASSWORD:
+      # Names used by 0.1.0, still accepted.
       MODELO:
       PAINEL_SENHA:
     ports:
-      # Só nesta máquina. Para acessar de fora, use VPN ou um proxy com HTTPS.
-      - "127.0.0.1:${PORTA:-3333}:3333"
+      # This machine only. For outside access, use a VPN or an HTTPS proxy.
+      - "127.0.0.1:${PORT:-${PORTA:-3333}}:3333"
     volumes:
-      - dados:/app/dados
+      - dados:/app/data
 
 volumes:
-  dados:
+  dados: # name from 0.1.0: renaming it would leave existing data behind

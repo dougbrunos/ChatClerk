@@ -13,6 +13,9 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 > [!WARNING]
 > **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta ou Anthropic.
 
+> [!NOTE]
+> O painel tem português e inglês: escolha no seletor do topo. Os avisos à equipe seguem essa escolha. O robô sempre responde no idioma do cliente.
+
 ## Instalar
 
 ```sh
@@ -25,7 +28,7 @@ cd ChatClerk
 ```sh
 docker compose up -d --build
 docker compose exec chatclerk claude auth login   # só se não usar chave de API
-docker compose exec chatclerk cat dados/senha.txt
+docker compose exec chatclerk cat data/password.txt
 ```
 
 ### Sem Docker (Node 24 ou mais novo)
@@ -35,7 +38,7 @@ npm ci
 npm start
 ```
 
-Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no terminal (também em `dados/senha.txt`).
+Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no terminal (também em `data/password.txt`).
 
 ## Primeiros passos
 
@@ -45,6 +48,10 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 4. Em **Ajustes**, comece no modo **Teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
 
 Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
+
+## Atualizar da versão 0.1.0
+
+Os nomes de arquivos, variáveis e banco agora são em inglês. Na primeira execução, o ChatClerk renomeia `dados/` para `data/` e converte o banco; os nomes antigos no `.env` continuam valendo. Antes, pare a versão antiga e faça uma cópia de `dados/`: a 0.1.0 não abre os dados convertidos. Se você montou seu próprio Docker, monte o volume em `/app/data`.
 
 ## Conta do Claude
 
@@ -65,7 +72,7 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 
 ## Dados e privacidade
 
-Tudo fica em `dados/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las. Considere isso na sua política de privacidade (LGPD).
+Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las. Considere isso na sua política de privacidade (LGPD).
 
 O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
 
@@ -78,11 +85,11 @@ npm run check
 
 | Arquivo | Papel |
 |---|---|
-| `src/atendente.ts` | Regras: quando responder, calar e transferir |
+| `src/assistant.ts` | Regras: quando responder, calar e transferir |
 | `src/claude.ts` | Prompt e chamada ao Claude |
 | `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
-| `src/painel.ts`, `public/index.html` | Painel |
-| `src/banco.ts` | SQLite |
+| `src/dashboard.ts`, `public/index.html` | Painel |
+| `src/database.ts` | SQLite |
 
 ## Licença
 

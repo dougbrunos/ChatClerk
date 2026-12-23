@@ -2,7 +2,7 @@
   "name": "chatclerk",
   "version": "0.1.0",
   "private": true,
-  "description": "Atendente de WhatsApp open source e self-hosted, com Claude",
+  "description": "Open-source, self-hosted WhatsApp assistant powered by Claude",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
