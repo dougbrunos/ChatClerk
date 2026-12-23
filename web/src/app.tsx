@@ -9,8 +9,10 @@ import { SettingsForm } from '@/components/settings-form.tsx'
 import { Usage } from '@/components/usage.tsx'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toaster } from '@/components/ui/sonner'
+import { alertTeam } from '@/lib/alerts.ts'
 import { api, needsHelp, type Settings, type State } from '@/lib/api.ts'
 import { LanguageContext, useText, type Text } from '@/lib/i18n.ts'
+import { formatPhone } from '@/lib/phone.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 import { cn } from '@/lib/utils'
 
@@ -44,7 +46,8 @@ export function App() {
 
   useEffect(() => {
     void refresh()
-    const timer = setInterval(() => { if (!document.hidden) void refresh() }, 3000)
+    const timer = setInterval(() => { // also in the background, to alert the team
+      void refresh() }, 3000)
     return () => clearInterval(timer)
   }, [refresh])
 
@@ -71,7 +74,15 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
     return () => removeEventListener('hashchange', follow)
   }, [])
 
-  const waiting = state?.conversations.filter(needsHelp).length ?? 0
+  const waiting = state?.conversations.filter(needsHelp) ?? []
+  const known = useRef<Set<string>>(undefined)
+  useEffect(() => {
+    if (!state) return
+    document.title = waiting.length ? `(${waiting.length}) ChatClerk` : 'ChatClerk'
+    const fresh = known.current && waiting.filter((c) => !known.current!.has(c.chat)) // nothing is new on the first load
+    known.current = new Set(waiting.map((c) => c.chat))
+    if (fresh?.length) alertTeam(t('Needs assistance'), fresh.map((c) => `${c.name || formatPhone(c.chat)}: ${c.reason}`).join('\n'))
+  }, [state])
   const broken = offline || state?.connection === 'qr' || state?.connection === 'replaced'
 
   return (
@@ -84,9 +95,9 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
             className="relative flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg py-2 text-[0.6875rem] font-medium text-white/65 outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset aria-[current]:text-white lg:flex-none lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-sm lg:aria-[current]:bg-white/12 aria-[current]:[&_svg]:text-[#7f92ff]">
             <Icon aria-hidden className="size-5 shrink-0 lg:size-4.5" />
             {t(label)}
-            {id === 'conversations' && waiting > 0 && (
+            {id === 'conversations' && waiting.length > 0 && (
               <span className="absolute top-1 left-1/2 ml-1.5 min-w-4.5 rounded-full bg-white px-1 text-center text-[0.6875rem] leading-4.5 font-semibold text-black tabular-nums lg:static lg:ml-auto lg:min-w-5 lg:px-1.5 lg:leading-5">
-                {waiting}<span className="sr-only"> {t('Needs assistance')}</span>
+                {waiting.length}<span className="sr-only"> {t('Needs assistance')}</span>
               </span>
             )}
           </a>
@@ -99,7 +110,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
           {offline ? t('Cannot reach ChatClerk. Is it running?') : state ? t(CONNECTION[state.connection]) : t('Loading…')}
         </p>
         {state && !offline && <>
-          {state.number && <p className="tabular-nums lg:pl-4">{state.number}</p>}
+          {state.number && <p className="tabular-nums lg:pl-4">{formatPhone(state.number)}</p>}
           <p className="lg:pl-4">{t(MODE[state.settings.mode])}</p>
         </>}
       </div>
@@ -123,8 +134,8 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
           <div key={id} hidden={tab !== id} className="h-full">
             {id === 'conversations' && <Conversations state={state} refresh={refresh} />}
             {id === 'test' && <Rehearsal />}
-            {id === 'knowledge' && <Knowledge />}
-            {id === 'usage' && <Usage active={tab === 'usage'} version={state.conversations[0]?.sent_at} />}
+            {id === 'knowledge' && <Knowledge active={tab === 'knowledge'} />}
+            {id === 'usage' && <Usage active={tab === 'usage'} version={Math.max(0, ...state.conversations.map((c) => c.sent_at))} />}
             {id === 'settings' && <SettingsForm state={state} refresh={refresh} />}
           </div>
         ))}

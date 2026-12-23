@@ -1,16 +1,28 @@
 import {
-  DisconnectReason, extractMessageContent, generateMessageIDV2, isLidUser, isPnUser, jidDecode,
+  DisconnectReason, downloadMediaMessage, extractMessageContent, generateMessageIDV2, isLidUser, isPnUser, jidDecode,
   jidNormalizedUser, makeWASocket, useMultiFileAuthState, type WAMessage, type WASocket,
 } from 'baileys'
 import { rmSync } from 'node:fs'
 import { pino } from 'pino'
-import type { Channel, Incoming } from './assistant.ts'
+import type { Channel, Incoming, Media } from './assistant.ts'
 
 export type State = { connection: 'connecting' | 'qr' | 'connected' | 'replaced'; qr?: string; number?: string }
 
 const MEDIA: Record<string, string> = {
   audioMessage: '[audio]', stickerMessage: '[sticker]', locationMessage: '[location]',
   contactMessage: '[contact]', contactsArrayMessage: '[contacts]',
+}
+
+const MAX_MEDIA = 3_500_000 // bytes; Claude takes images of up to 5 MB once encoded
+
+/** Images Claude can see, and audio. */
+export function mediaOf(msg: Pick<WAMessage, 'message'>): Omit<Media, 'load'> | undefined {
+  const c = extractMessageContent(msg.message)
+  const file = c?.imageMessage ?? c?.audioMessage
+  if (!file || Number(file.fileLength ?? 0) > MAX_MEDIA) return
+  const mime = file.mimetype ?? ''
+  if (c?.audioMessage) return { type: 'audio', mime }
+  if (/^image\/(jpeg|png|gif|webp)$/.test(mime)) return { type: 'image', mime }
 }
 
 /** Readable text of the message, or undefined for anything that isn't conversation (reaction, edit, poll...). */
@@ -46,6 +58,7 @@ export function createWhatsApp(
     // WhatsApp may identify the same person by phone number or by LID; conversations use the phone number.
     const pn = [jid, m.key.remoteJidAlt].find((j) => isPnUser(j ?? undefined)) ??
       (await s.signalRepository.lidMapping.getPNForLID(jid))
+    const media = m.key.fromMe ? undefined : mediaOf(m)
     return {
       id: m.key.id,
       chat: jidDecode(pn ?? undefined)?.user ?? jid,
@@ -54,6 +67,10 @@ export function createWhatsApp(
       author: m.key.fromMe ? 'team' : 'customer',
       text,
       sent_at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now(),
+      media: media && {
+        ...media,
+        load: () => downloadMediaMessage(m, 'buffer', { options: { signal: AbortSignal.timeout(30_000) } }, { logger, reuploadRequest: s.updateMediaMessage }),
+      },
     }
   }
 

@@ -13,7 +13,9 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 - Responde só com base no que você escreve no painel.
 - Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
 - Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
-- Mostra o consumo do Claude, no total e por conversa.
+- Lista as perguntas que não soube responder, para você adicionar ao Conhecimento.
+- Entende imagens e, com um serviço de transcrição, áudios.
+- Mostra o consumo do Claude, no total e por conversa, com limite diário opcional.
 - Começa desligado e tem modo de teste para números escolhidos.
 
 > [!WARNING]
@@ -52,8 +54,27 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 2. Em **Testar**, converse com ele sem usar o WhatsApp.
 3. Leia o QR Code no celular.
 4. Em **Ajustes**, comece no modo **Em teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
+5. Ainda em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
 
 Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
+
+## Áudios
+
+O Claude não ouve áudio, então, por padrão, o robô pede para o cliente escrever. Para entender áudios de graça, sem limite de uso e sem o áudio sair da sua máquina, rode o Whisper junto do ChatClerk (precisa do Docker):
+
+```sh
+docker compose up -d whisper
+```
+
+Depois, coloque isto no `.env` e reinicie o ChatClerk:
+
+```sh
+TRANSCRIPTION_URL=http://localhost:8178/v1   # http://whisper:8000/v1 se o ChatClerk roda no Docker
+TRANSCRIPTION_MODEL=Systran/faster-whisper-small
+TRANSCRIPTION_LANGUAGE=pt                    # sem isto, detecta o idioma, na metade da velocidade
+```
+
+A primeira execução baixa cerca de 1,5 GB e ocupa 4 GB de disco. Em um notebook, conte com mais ou menos metade da duração do áudio em processamento. Serviços pagos no formato da OpenAI também servem, com `TRANSCRIPTION_KEY`; eles recebem o áudio, e o custo não aparece em **Consumo** nem conta no limite diário.
 
 ## Atualizar da versão 0.1.0
 
@@ -71,14 +92,15 @@ Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) p
 ## Quando o robô não responde
 
 - Está desligado, ou o número não está na lista de teste.
-- A conversa está com a equipe. A pausa dura 12 horas, e **Devolver ao robô** a encerra antes.
-- A mensagem chegou há mais de 10 minutos, com o ChatClerk fora do ar.
+- A conversa está com a equipe. A pausa dura 12 horas, e **Devolver ao robô** a encerra antes. O pedido de atendimento continua marcado até alguém responder ou devolver ao robô.
+- O limite diário de gasto foi atingido.
+- A mensagem chegou há mais de 10 minutos, com o ChatClerk fora do ar. A conversa fica marcada como "Precisa de atendimento" e a equipe é avisada.
 - Já respondeu 20 vezes em uma hora na mesma conversa. Isso evita conversa infinita entre robôs.
 - É grupo, status ou canal.
 
 ## Dados e privacidade
 
-Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las. Considere isso na sua política de privacidade (LGPD).
+Tudo fica em `data/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las, uma a uma, no painel. As imagens não são guardadas, só repassadas. Considere isso na sua política de privacidade (LGPD).
 
 O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
 

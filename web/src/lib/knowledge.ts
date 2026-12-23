@@ -35,6 +35,21 @@ export function formatPage(page: Page) {
   return `${blocks.filter(Boolean).join('\n\n')}\n`
 }
 
+/** The list with one part moved up or down. */
+export function moved<T extends Item>(parts: T[], id: number, by: -1 | 1) {
+  const next = [...parts]
+  const at = next.findIndex((p) => p.id === id)
+  if (next[at + by]) [next[at], next[at + by]] = [next[at + by]!, next[at]!]
+  return next
+}
+
+/** Adds a question to the page's list of questions, creating it if there is none. */
+export function addAnswer(page: Page, question: string, text: string, listTitle: string) {
+  let list = page.topics.find((t) => /perguntas|questions|faq/i.test(t.title))
+  if (!list) page.topics.push(list = newTopic(listTitle))
+  list.items.push(newItem(question, text))
+}
+
 /** File name for a page the user named freely: "Preços e prazos" becomes "precos-e-prazos.md". */
 export function fileNameFor(title: string, taken: string[]) {
   const base = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 50) || 'page'

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { openDatabase } from '../src/database.ts'
 import { createDashboard } from '../src/dashboard.ts'
-import { textOf } from '../src/whatsapp.ts'
+import { mediaOf, textOf } from '../src/whatsapp.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'chatclerk-'))
 const db = openDatabase(':memory:')
@@ -14,7 +14,7 @@ const sent: string[][] = []
 const dashboard = createDashboard({
   password: 'sec:ret', knowledge: folder, db,
   respond: async () => ({ reply: 'hi', handoff: false, reason: '' }),
-  assistant: { sendAsTeam: async (chat, text) => { sent.push([chat, text]) } },
+  assistant: { sendAsTeam: async (chat, text) => { sent.push([chat, text]) }, forget: (chat) => db.forget(chat) },
   whatsapp: { state: () => ({ connection: 'qr', qr: 'abc' }), logout: async () => {} },
 })
 let base = ''
@@ -48,6 +48,10 @@ test('files cannot escape the knowledge folder', async () => {
   }
   assert.equal((await put('/api/file', { name: 'preços.md', content: 'b' })).status, 200)
   assert.equal(readFileSync(join(folder, 'preços.md'), 'utf8'), 'b')
+  const remove = (name: string) => request('/api/file', { method: 'DELETE', body: JSON.stringify({ name }) })
+  assert.equal((await remove('../outside.md')).status, 400)
+  assert.equal((await remove('preços.md')).status, 200)
+  assert.equal(existsSync(join(folder, 'preços.md')), false)
 })
 
 test('sends a reply, but never an empty one', async () => {
@@ -73,12 +77,13 @@ test('reports usage since a moment, with tests apart from customers', async () =
 })
 
 test('validates settings', async () => {
-  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt' })).status, 400)
+  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt', dailyLimit: 0 })).status, 400)
   assert.equal(db.settings().mode, 'off')
-  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', language: 'en' })).status, 200)
+  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', language: 'en', dailyLimit: 2.5 })).status, 200)
   assert.equal(db.settings().mode, 'test')
   assert.equal(db.settings().language, 'en')
   assert.equal((await put('/api/settings', { ...db.settings(), language: 'xx' })).status, 400)
+  assert.equal((await put('/api/settings', { ...db.settings(), dailyLimit: -1 })).status, 400)
 })
 
 test('changing the language translates only unedited starter files', async () => {
@@ -111,5 +116,8 @@ test('reads text, captions and media; ignores reactions', () => {
   assert.equal(textOf({ message: { ephemeralMessage: { message: { extendedTextMessage: { text: 'temporary' } } } } }), 'temporary')
   assert.equal(textOf({ message: { imageMessage: { caption: 'report' } } }), '[image] report')
   assert.equal(textOf({ message: { audioMessage: {} } }), '[audio]')
+  assert.deepEqual(mediaOf({ message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 10 } } }), { type: 'image', mime: 'image/jpeg' })
+  assert.equal(mediaOf({ message: { imageMessage: { mimetype: 'image/heic' } } }), undefined)
+  assert.equal(mediaOf({ message: { audioMessage: { fileLength: 9_000_000 } } }), undefined)
   assert.equal(textOf({ message: { reactionMessage: { text: '👍' } } }), undefined)
 })

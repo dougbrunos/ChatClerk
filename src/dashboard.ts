@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
@@ -25,8 +25,10 @@ const SettingsBody = z.object({
   testNumbers: z.array(phone).max(50),
   teamNumber: z.union([phone, z.literal('')]),
   language: z.enum(['pt', 'en']),
+  dailyLimit: z.number().min(0).max(100_000),
 })
-const FileBody = z.object({ name: z.string().regex(/^[\p{L}\p{N}_-]{1,60}\.md$/u, 'Invalid file name'), content: z.string() })
+const FileName = z.object({ name: z.string().regex(/^[\p{L}\p{N}_-]{1,60}\.md$/u, 'Invalid file name') })
+const FileBody = FileName.extend({ content: z.string() })
 const ChatBody = z.object({ chat: z.string() })
 const SendBody = z.object({ chat: z.string(), text: z.string().trim().min(1).max(4000) })
 const SimulationBody = z.object({
@@ -62,7 +64,7 @@ export function createDashboard(d: {
   knowledge: string
   db: Database
   respond: Responder
-  assistant: Pick<Assistant, 'sendAsTeam'>
+  assistant: Pick<Assistant, 'sendAsTeam' | 'forget'>
   whatsapp: Pick<WhatsApp, 'state' | 'logout'>
 }) {
   const expected = digest(d.password)
@@ -97,6 +99,9 @@ export function createDashboard(d: {
       d.db.pause(chat, Date.now() + 12 * 3_600_000, '')
     },
     'POST /api/resume': async (req) => d.db.pause(ChatBody.parse(await readBody(req)).chat, 0, ''),
+    'POST /api/forget': async (req) => d.assistant.forget(ChatBody.parse(await readBody(req)).chat),
+    'GET /api/gaps': () => d.db.gaps(),
+    'DELETE /api/gap': async (req) => d.db.removeGap(z.object({ id: z.number().int() }).parse(await readBody(req)).id),
     'POST /api/logout': () => d.whatsapp.logout(),
     'POST /api/simulate': async (req) => d.respond(SimulationBody.parse(await readBody(req)).history),
     'GET /api/files': () =>
@@ -106,6 +111,7 @@ export function createDashboard(d: {
       const { name, content } = FileBody.parse(await readBody(req))
       writeFileSync(join(d.knowledge, name), content)
     },
+    'DELETE /api/file': async (req) => rmSync(join(d.knowledge, FileName.parse(await readBody(req)).name), { force: true }),
   }
 
   return createServer(async (req, res) => {

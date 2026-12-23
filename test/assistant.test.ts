@@ -7,21 +7,21 @@ import { openDatabase, type Settings } from '../src/database.ts'
 const CUSTOMER = '5549999998888'
 const TEAM = '5549911112222'
 
-function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!')) {
+function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!'), transcribe?: () => Promise<string>) {
   const db = openDatabase(':memory:')
-  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', ...settings })
-  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], chats: (string | undefined)[] = []
+  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', dailyLimit: 0, ...settings })
+  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
   let n = 0
   const failure = { send: false }
-  const assistant = createAssistant(db, async (h, chat) => { seen.push(h.map((m) => m.text)); chats.push(chat); return think() }, {
+  const assistant = createAssistant(db, async (h, chat) => { seen.push(h.map((m) => m.text)); images.push(...h.map((m) => m.image?.data)); chats.push(chat); return think() }, {
     newId: () => `bot-${++n}`,
     async send(_jid, text) { if (failure.send) throw new Error('disconnected'); sent.push(text) },
     async typing() {},
     async notify(_number, text, id) { alerts.push(text); alertIds.push(id) },
-  }, { waitMs: 10 })
+  }, { waitMs: 10, transcribe })
   const receive = (text: string, extra: Partial<Incoming> = {}) => assistant.receive({
     id: `m-${++n}`, chat: CUSTOMER, jid: `${CUSTOMER}@s.whatsapp.net`, name: 'Ana', author: 'customer', text, sent_at: Date.now(), ...extra })
-  return { db, assistant, sent, alerts, alertIds, seen, chats, failure, receive }
+  return { db, assistant, sent, alerts, alertIds, seen, images, chats, failure, receive }
 }
 const ok = (reply: string): Reply => ({ reply, handoff: false, reason: '' })
 
@@ -164,4 +164,83 @@ test('stops after 20 replies in one hour', async () => {
   await sleep(40)
   assert.equal(c.sent.length, 0)
   assert.equal(c.alerts.length, 1)
+})
+
+test('a request for help stays until a person acts, even after the pause ends', async () => {
+  const c = scenario()
+  c.db.touch(CUSTOMER, 'j')
+  c.db.pause(CUSTOMER, Date.now() - 1, 'quote')
+  c.receive('hello?')
+  await sleep(40)
+  assert.equal(c.sent.length, 1) // the bot is back, but nobody has handled the request yet
+  assert.equal(c.db.conversation(CUSTOMER)!.reason, 'quote')
+  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia')
+  assert.equal(c.db.conversation(CUSTOMER)!.reason, '')
+})
+
+test('messages that arrived while off are flagged with a single alert, unless the team already replied', async () => {
+  const c = scenario()
+  const old = Date.now() - 3_600_000
+  c.receive('hi', { sent_at: old }); c.receive('anyone?', { sent_at: old + 1 })
+  c.receive('hi', { chat: '5511900000001', sent_at: old })
+  c.receive('hi', { chat: '5511900000002', sent_at: old }); c.receive('Bia here', { chat: '5511900000002', sent_at: old + 1, author: 'team' })
+  await sleep(40)
+  assert.deepEqual([c.alerts.length, c.sent.length], [1, 0])
+  assert.match(c.alerts[0]!, /^ChatClerk: 2 conversas/)
+  assert.deepEqual(c.db.list().map((x) => !!x.reason), [true, true, false])
+  c.receive('still there?') // the bot answers with the whole history, so nothing is pending
+  await sleep(40)
+  assert.equal(c.db.conversation(CUSTOMER)!.reason, '')
+})
+
+test('the daily limit counts tests too and hands over instead of spending more', async () => {
+  const c = scenario({ dailyLimit: 1 })
+  c.db.addUsage({ cost: 5, input: 1, output: 1 }, Date.now() - 25 * 3_600_000)
+  c.db.addUsage({ cost: 0.9, input: 1, output: 1 })
+  c.receive('hi')
+  await sleep(40)
+  assert.equal(c.seen.length, 1)
+  c.db.addUsage({ cost: 0.1, input: 1, output: 1 })
+  c.receive('hi again')
+  await sleep(40)
+  assert.equal(c.seen.length, 1)
+  assert.match(c.alerts[0]!, /limite diário/)
+})
+
+test('erasing a conversation leaves nothing behind, even while Claude is thinking', async () => {
+  const c = scenario({}, async () => {
+    await sleep(40)
+    c.db.addUsage({ chat: CUSTOMER, cost: 1, input: 1, output: 1 })
+    return { reply: 'too late', handoff: true, reason: 'x' }
+  })
+  c.receive('hi')
+  c.db.addUsage({ chat: CUSTOMER, cost: 1, input: 1, output: 1 })
+  await sleep(25)
+  c.assistant.forget(CUSTOMER)
+  await sleep(60)
+  assert.deepEqual([c.sent, c.alerts, c.db.list(), c.db.history(CUSTOMER)], [[], [], [], []])
+  assert.deepEqual(c.db.usageSince(0).conversations.map((x) => [x.chat, x.cost]), [['', 2]])
+})
+
+test('unanswered questions are kept once, with how often they came up', async () => {
+  const c = scenario({}, () => ({ reply: 'I will ask.', handoff: true, reason: 'x', missing: 'Do you deliver?' }))
+  c.receive('do you deliver?'); c.receive('do you?', { chat: '5511900000001' })
+  await sleep(50)
+  assert.deepEqual(c.db.gaps().map((g) => [g.question, g.times]), [['Do you deliver?', 2]])
+})
+
+test('images reach Claude and audio becomes text; media that fails to open does not stop the reply', async () => {
+  const media = (type: 'image' | 'audio', content?: string) => ({ media: {
+    type, mime: type === 'image' ? 'image/jpeg' : 'audio/ogg', load: async () => { if (!content) throw new Error('gone'); return Buffer.from(content) } } })
+  const c = scenario({}, undefined, async () => 'how much is it?')
+  const original = console.error; console.error = () => {}
+  c.receive('[image]', media('image', 'photo')); c.receive('[image]', media('image')); c.receive('[audio]', media('audio', 'voice'))
+  await sleep(40)
+  console.error = original
+  assert.deepEqual(c.images, [Buffer.from('photo').toString('base64'), undefined, undefined])
+  assert.deepEqual(c.db.history(CUSTOMER).map((m) => m.text), ['[image]', '[image]', '[audio] how much is it?', 'Hello!'])
+  const without = scenario()
+  without.receive('[audio]', media('audio', 'voice'))
+  await sleep(40)
+  assert.deepEqual(without.seen, [['[audio]']])
 })

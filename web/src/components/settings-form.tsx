@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { alertsOn, alertsSupported, setAlerts } from '@/lib/alerts.ts'
 import { api, type Settings, type State } from '@/lib/api.ts'
+import { formatPhone, placeOf } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 
@@ -18,12 +20,15 @@ const MODES: [Settings['mode'], Text, Text][] = [
 const digits = (s: string) => s.replace(/\D/g, '')
 
 export function SettingsForm({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const attempt = useAttempt()
   const confirm = useConfirm()
   const [mode, setMode] = useState(state.settings.mode)
-  const [testNumbers, setTestNumbers] = useState(state.settings.testNumbers.join('\n'))
-  const [teamNumber, setTeamNumber] = useState(state.settings.teamNumber)
+  const [testNumbers, setTestNumbers] = useState(state.settings.testNumbers.map(formatPhone).join('\n'))
+  const [teamNumber, setTeamNumber] = useState(formatPhone(state.settings.teamNumber))
+
+  const [dailyLimit, setDailyLimit] = useState(String(state.settings.dailyLimit || ''))
+  const [alerts, setAlertsOn] = useState(alertsOn)
 
   const save = (e: FormEvent) => {
     e.preventDefault()
@@ -32,7 +37,7 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
         title: 'Turn the bot on for everyone?', description: 'It will reply to all individual conversations on this number.', action: 'Turn on',
       })) return
       await api.saveSettings({
-        mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), teamNumber: digits(teamNumber), language: state.settings.language,
+        mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), teamNumber: digits(teamNumber), language: state.settings.language, dailyLimit: Number(dailyLimit),
       })
       toast.success(t('Settings saved.'))
       await refresh()
@@ -63,19 +68,36 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
                 </div>
               </Row>
             </fieldset>
-            <Row title={<Label htmlFor="testNumbers">{t('Test numbers')}</Label>} hint={t('One per line, with country and area code. E.g. 5549999998888')} hintId="testNumbersHint">
-              <Textarea id="testNumbers" inputMode="numeric" rows={3} aria-describedby="testNumbersHint" value={testNumbers} onChange={(e) => setTestNumbers(e.target.value)} />
+            <Row title={<Label htmlFor="testNumbers">{t('Test numbers')}</Label>} hint={t('One per line, with country and area code. E.g. +55 (49) 99999-8888')} hintId="testNumbersHint">
+              <Textarea id="testNumbers" inputMode="tel" rows={3} aria-describedby="testNumbersHint" value={testNumbers} onChange={(e) => setTestNumbers(e.target.value)} />
             </Row>
             <Row title={<Label htmlFor="teamNumber">{t('Number that receives alerts')}</Label>} hint={t('Gets a message when someone needs assistance. The bot does not reply to this number, except in test mode if it is on the list.')} hintId="teamNumberHint">
-              <Input id="teamNumber" inputMode="numeric" className="h-9" aria-describedby="teamNumberHint" value={teamNumber} onChange={(e) => setTeamNumber(e.target.value)} />
+              <Input id="teamNumber" inputMode="tel" className="h-9" aria-describedby="teamNumberHint" value={teamNumber} onChange={(e) => setTeamNumber(e.target.value)} />
+            </Row>
+            <Row title={<Label htmlFor="dailyLimit">{t('Daily spending limit, in US dollars')}</Label>} hint={t('Adds up the last 24 hours, including tests. Once reached, the bot calls the team instead of replying. Leave empty for no limit.')} hintId="dailyLimitHint">
+              <Input id="dailyLimit" type="number" inputMode="decimal" min={0} max={100000} step="any" className="h-9" aria-describedby="dailyLimitHint" value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
             </Row>
             <div className="flex justify-end py-6"><Button type="submit" size="lg" className="px-4">{t('Save settings')}</Button></div>
           </form>
+          <div className="border-t pt-4">
+            <Row title={t('Alerts in this browser')} hint={t('Plays a sound and shows a notification when someone needs assistance, while the dashboard is open.')}>
+              {alertsSupported ? (
+                <Button variant="outline" size="lg" onClick={async () => {
+                  const on = await setAlerts(!alerts)
+                  setAlertsOn(on)
+                  if (!on && !alerts) toast.error(t('The browser blocked notifications. Allow them in the site settings.'))
+                }}>{alerts ? t('Turn off alerts') : t('Turn on alerts')}</Button>
+              ) : <p className="text-muted-foreground">{t('Only available on the computer that runs ChatClerk or over https.')}</p>}
+            </Row>
+          </div>
           {state.connection === 'connected' && (
             <div className="border-t pt-4">
               <Row title={t('Connected number')} hint={t('To use another number, disconnect this one and scan the QR code again.')}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-medium tabular-nums">{state.number}</span>
+                  <span className="grid">
+                    <span className="font-medium tabular-nums">{formatPhone(state.number ?? '')}</span>
+                    <span className="text-muted-foreground">{placeOf(state.number ?? '', locale)}</span>
+                  </span>
                   <Button variant="destructive" size="lg" onClick={logout}>{t('Disconnect WhatsApp')}</Button>
                 </div>
               </Row>

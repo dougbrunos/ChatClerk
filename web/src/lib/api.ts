@@ -1,11 +1,12 @@
 import type { Reply } from '../../../src/assistant.ts'
-import type { Database, Message, Settings } from '../../../src/database.ts'
+import type { Database, Gap, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
-export type { Message, Settings }
+export type { Gap, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export const isPaused = (c: Conversation) => c.paused_until > Date.now()
-export const needsHelp = (c: Conversation) => isPaused(c) && !!c.reason
+/** Until someone replies or returns it to the bot, even if the pause has ended. */
+export const needsHelp = (c: Conversation) => !!c.reason
 export type State = WhatsAppState & { settings: Settings; conversations: Conversation[] }
 export type Usage = ReturnType<Database['usageSince']> & { apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }
@@ -28,8 +29,12 @@ export const api = {
   send: (chat: string, text: string) => call('POST', 'send', { chat, text }),
   pause: (chat: string) => call('POST', 'pause', { chat }),
   resume: (chat: string) => call('POST', 'resume', { chat }),
+  forget: (chat: string) => call('POST', 'forget', { chat }),
+  gaps: () => call<Gap[]>('GET', 'gaps'),
+  removeGap: (id: number) => call('DELETE', 'gap', { id }),
   logout: () => call('POST', 'logout', {}),
   simulate: (history: RehearsalMessage[]) => call<Reply>('POST', 'simulate', { history }),
   files: () => call<KnowledgeFile[]>('GET', 'files'),
   saveFile: (file: KnowledgeFile) => call('PUT', 'file', file),
+  removeFile: (name: string) => call('DELETE', 'file', { name }),
 }

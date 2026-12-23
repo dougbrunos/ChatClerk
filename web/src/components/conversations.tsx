@@ -1,11 +1,14 @@
-import { ArrowLeftIcon, BotIcon, HeadsetIcon, MessagesSquareIcon, PowerOffIcon, TriangleAlertIcon, UserIcon, type LucideIcon } from 'lucide-react'
+import { ArrowLeftIcon, BotIcon, HeadsetIcon, MessagesSquareIcon, PowerOffIcon, SearchIcon, Trash2Icon, TriangleAlertIcon, UserIcon, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Bar } from '@/components/bar.tsx'
+import { useConfirm } from '@/components/confirm.tsx'
 import { Composer } from '@/components/composer.tsx'
 import { Hex } from '@/components/hex.tsx'
 import { MessageList } from '@/components/message-list.tsx'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { api, needsHelp, isPaused, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
+import { formatPhone, placeOf } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 import { cn } from '@/lib/utils'
@@ -29,6 +32,13 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
   const [chat, setChat] = useState<string>()
   const [drafts, setDrafts] = useState<Record<string, string>>({}) // one per conversation, so switching never loses text
   const { conversations, settings, qr } = state
+  const [search, setSearch] = useState('')
+  const [onlyHelp, setOnlyHelp] = useState(false)
+  const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const digits = /^[\d\s()+-]+$/.test(search) ? search.replace(/\D/g, '') : ''
+  // ponytail: looks at names, numbers and last messages of the 200 latest; search the database if people need the whole history.
+  const shown = conversations.filter((c) => (!onlyHelp || needsHelp(c)) &&
+    (plain(`${c.name} ${media(c.last_text)}`).includes(plain(search.trim())) || (!!digits && `${c.chat} ${formatPhone(c.chat).replace(/\D/g, '')}`.includes(digits))))
   const selected = conversations.find((c) => c.chat === chat)
   const mustConnect = !!qr
   useEffect(() => { if (mustConnect) setChat(undefined) }, [mustConnect]) // makes room for the code
@@ -45,9 +55,18 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
   return (
     <div className="flex h-full flex-col overflow-y-auto md:grid md:grid-cols-[20rem_minmax(0,1fr)] md:overflow-hidden">
       <section className={cn('flex min-h-0 flex-col md:border-r', selected && 'hidden md:flex')}>
-        <Bar title={t('Conversations')} />
+        <Bar title={t('Conversations')}>
+          <Button variant="outline" size="lg" aria-pressed={onlyHelp} className="aria-pressed:border-destructive aria-pressed:bg-destructive/10 aria-pressed:text-destructive" onClick={() => setOnlyHelp(!onlyHelp)}>
+            <TriangleAlertIcon />{t('Need help')}
+          </Button>
+        </Bar>
+        <div className="relative shrink-0 px-3 pt-3">
+          <SearchIcon aria-hidden className="absolute top-5.5 left-6 size-4 text-muted-foreground" />
+          <Input type="search" className="h-9 pl-9" aria-label={t('Search conversations')} placeholder={t('Search conversations')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {!shown.length && <p role="status" className="p-6 text-center text-muted-foreground">{t('No conversation found.')}</p>}
         <ul aria-label={t('Conversations')} className="min-h-0 flex-1 overflow-y-auto p-2">
-          {conversations.map((c) => {
+          {shown.map((c) => {
             const status = statusOf(c)
             return (
               <li key={c.chat}>
@@ -56,7 +75,7 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
                   <Hex className={status.hex}>{initials(c.name) || <UserIcon />}</Hex>
                   <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
                     <span className="flex items-baseline gap-2">
-                      <span className="min-w-0 flex-1 truncate font-medium">{c.name || c.chat}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{c.name || formatPhone(c.chat)}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">{when(c.sent_at)}</span>
                     </span>
                     <span className="truncate text-muted-foreground">{media(c.last_text)}</span>
@@ -113,11 +132,12 @@ type ThreadProps = {
 }
 
 function Thread({ conversation: c, status, refresh, close, mustConnect, draft, setDraft }: ThreadProps) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const attempt = useAttempt()
+  const confirm = useConfirm()
   const [messages, setMessages] = useState<Message[]>([])
   const [sending, setSending] = useState(false)
-  const paused = isPaused(c)
+  const withTeam = isPaused(c) || needsHelp(c)
 
   useEffect(() => {
     let current = true
@@ -127,6 +147,15 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, draft, s
     })
     return () => { current = false }
   }, [c.chat, c.sent_at, c.last_text, c.paused_until])
+
+  const forget = () => attempt(async () => {
+    if (!await confirm({
+      title: 'Delete this conversation?', description: 'Messages, name and number are erased from ChatClerk for good. The conversation stays on WhatsApp.', action: 'Delete', destructive: true,
+    })) return
+    await api.forget(c.chat)
+    setDraft('')
+    await refresh()
+  })
 
   async function send() {
     setSending(true)
@@ -140,13 +169,14 @@ function Thread({ conversation: c, status, refresh, close, mustConnect, draft, s
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <Bar title={c.name || c.chat} detail={c.name && c.chat}
+      <Bar title={c.name || formatPhone(c.chat)} detail={[c.name && formatPhone(c.chat), placeOf(c.chat, locale)].filter(Boolean).join(', ')}
         before={<>
           <Button variant="ghost" size="icon-lg" aria-label={t('Back')} className={cn('-ml-2', !mustConnect && 'md:hidden')} onClick={close}><ArrowLeftIcon /></Button>
           <Hex className={cn('hidden sm:grid', status.hex)}><status.icon /></Hex>
         </>}>
-        <Button variant={paused ? 'default' : 'outline'} size="lg" onClick={() => attempt(async () => { await (paused ? api.resume(c.chat) : api.pause(c.chat)); await refresh() })}>
-          {paused ? t('Return to bot') : t('Take over')}
+        <Button variant="ghost" size="icon-lg" aria-label={t('Delete conversation')} title={t('Delete conversation')} onClick={forget}><Trash2Icon /></Button>
+        <Button variant={withTeam ? 'default' : 'outline'} size="lg" onClick={() => attempt(async () => { await (withTeam ? api.resume(c.chat) : api.pause(c.chat)); await refresh() })}>
+          {withTeam ? t('Return to bot') : t('Take over')}
         </Button>
       </Bar>
       {needsHelp(c) && (

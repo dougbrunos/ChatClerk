@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Bar } from '@/components/bar.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, type Usage as UsageData } from '@/lib/api.ts'
+import { formatPhone } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 
@@ -90,7 +91,7 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
                     {month.conversations.map((c) => (
                       <TableRow key={c.chat}>
                         <TableCell className="w-full max-w-0 py-3">
-                          <span className="block truncate">{c.name || c.chat}</span>
+                          <span className="block truncate">{c.name || formatPhone(c.chat) || t('Deleted conversations')}</span>
                           <span aria-hidden className="mt-1.5 block h-1.5 rounded-full bg-brand" style={{ width: `${highest ? (c.cost / highest) * 100 : 0}%` }} />
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{count(c.calls)}</TableCell>

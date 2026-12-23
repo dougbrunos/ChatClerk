@@ -1,9 +1,15 @@
 import type { Author, Database, Message } from './database.ts'
+import type { Transcriber } from './transcribe.ts'
 
-export type Reply = { reply: string; handoff: boolean; reason: string }
+/** `missing` is the question the knowledge doesn't answer, if that was the problem. */
+export type Reply = { reply: string; handoff: boolean; reason: string; missing?: string }
+export type Image = { mime: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string }
+type Turn = Pick<Message, 'author' | 'text'> & { image?: Image }
 /** Without a chat, it is a test from the dashboard. */
-export type Responder = (history: Pick<Message, 'author' | 'text'>[], chat?: string) => Promise<Reply>
-export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'> }
+export type Responder = (history: Turn[], chat?: string) => Promise<Reply>
+export type Incoming = Message & { jid: string; name?: string; author: Exclude<Author, 'bot'>; media?: Media }
+/** Downloaded only if the bot is going to reply. */
+export type Media = { type: 'image' | 'audio'; mime: string; load(): Promise<Buffer> }
 export type Channel = {
   newId(): string
   send(jid: string, text: string, id: string): Promise<void>
@@ -17,15 +23,20 @@ const HOUR = 60 * MINUTE
 const MAX_AGE = 10 * MINUTE
 const MAX_PER_HOUR = 20
 const MAX_CONCURRENT = 2
+const MAX_IMAGES = 3
 
 /** What the team reads. Customers get Claude's reply, in their own language. */
 const TEXTS = {
   pt: {
     customer: 'Cliente', tooMany: 'muitas mensagens em uma hora', noAnswer: 'o robô não soube responder', failed: 'falha ao responder',
+    limit: 'limite diário de gasto atingido', missed: 'escreveu enquanto o ChatClerk estava desligado',
+    missedAlert: (n: number) => `ChatClerk: ${n === 1 ? '1 conversa ficou' : `${n} conversas ficaram`} sem resposta enquanto o ChatClerk estava desligado. Veja no painel.`,
     alert: (who: string, reason: string) => `ChatClerk: ${who} precisa de atendimento.\nMotivo: ${reason}`,
   },
   en: {
     customer: 'Customer', tooMany: 'too many messages in one hour', noAnswer: "the bot didn't know how to reply", failed: 'failed to reply',
+    limit: 'daily spending limit reached', missed: 'wrote while ChatClerk was off',
+    missedAlert: (n: number) => `ChatClerk: ${n === 1 ? '1 conversation was' : `${n} conversations were`} left without a reply while ChatClerk was off. See the dashboard.`,
     alert: (who: string, reason: string) => `ChatClerk: ${who} needs assistance.\nReason: ${reason}`,
   },
 }
@@ -39,12 +50,16 @@ export function createAssistant(
   db: Database,
   respond: Responder,
   channel: Channel,
-  { waitMs = 6000, pauseHours = 12 } = {},
+  { waitMs = 6000, pauseHours = 12, transcribe }: { waitMs?: number; pauseHours?: number; transcribe?: Transcriber } = {},
 ) {
   const timers = new Map<string, NodeJS.Timeout>()
   const busy = new Set<string>()
   const queue: (() => void)[] = []
   const alerts = new Set<string>()
+  const missed = new Set<string>()
+  let missedTimer: NodeJS.Timeout | undefined
+  // ponytail: in memory only, so after a restart older images are just "[image]"; save them to disk if that matters.
+  const media = new Map<string, Media>()
   let active = 0
 
   const texts = () => TEXTS[db.settings().language]
@@ -79,14 +94,53 @@ export function createAssistant(
   }
 
   async function handOff(chat: string, reason: string) {
+    const conversation = db.conversation(chat)
+    if (!conversation) return // erased in the meantime
     db.pause(chat, Date.now() + pauseHours * HOUR, reason)
+    await alertTeam(texts().alert(`${conversation.name || texts().customer} (${chat})`, reason))
+  }
+
+  async function alertTeam(text: string) {
     const { teamNumber } = db.settings()
     if (!teamNumber) return
-    const name = db.conversation(chat)?.name || texts().customer
     const id = channel.newId()
     alerts.add(id)
-    await channel.notify(teamNumber, texts().alert(`${name} (${chat})`, reason), id)
+    await channel.notify(teamNumber, text, id)
       .catch((e) => console.error('Could not alert the team:', e))
+  }
+
+  /** The customer wrote while ChatClerk was off: too late for the bot, so the team must know. One alert for all of them. */
+  function flagMissed(chat: string) {
+    if (db.conversation(chat)!.reason || db.history(chat, 1)[0]!.author !== 'customer') return
+    db.pause(chat, 0, texts().missed)
+    missed.add(chat)
+    clearTimeout(missedTimer)
+    missedTimer = setTimeout(() => {
+      const waiting = [...missed].filter((c) => db.conversation(c)?.reason).length
+      missed.clear()
+      if (waiting) void alertTeam(texts().missedAlert(waiting))
+    }, waitMs)
+  }
+
+  /** Adds the images, and turns audio into text when there is a transcription service. */
+  async function openMedia(history: Message[]): Promise<Turn[]> {
+    const images = history.filter((m) => media.get(m.id)?.type === 'image').slice(-MAX_IMAGES)
+    return Promise.all(history.map(async (m) => {
+      const file = media.get(m.id)
+      if (!file || (file.type === 'image' ? !images.includes(m) : !transcribe)) return m
+      try {
+        const content = await file.load()
+        if (file.type === 'image') return { ...m, image: { mime: file.mime as Image['mime'], data: content.toString('base64') } }
+        const text = `${m.text} ${await transcribe!(content, file.mime)}`.trim().slice(0, 4000)
+        db.setText(m.id, text)
+        media.delete(m.id)
+        return { ...m, text }
+      } catch (e) {
+        console.error('Could not open media:', e)
+        media.delete(m.id)
+        return m
+      }
+    }))
   }
 
   async function handle(chat: string) {
@@ -97,15 +151,22 @@ export function createAssistant(
       if (db.repliesSince(chat, Date.now() - HOUR) >= MAX_PER_HOUR) {
         return await handOff(chat, texts().tooMany)
       }
+      const { dailyLimit } = db.settings()
+      if (dailyLimit) {
+        // The last 24 hours, not the calendar day: the server may be in another time zone.
+        const { customers, tests } = db.usageSince(Date.now() - 24 * HOUR)
+        if (customers.cost + tests.cost >= dailyLimit) return await handOff(chat, texts().limit)
+      }
       const history = db.history(chat)
       last = history.at(-1)?.id
       const jid = db.conversation(chat)!.jid
       channel.typing(jid).catch(() => {})
 
-      const r = await withSlot(() => respond(history, chat))
+      const r = await withSlot(async () => respond(await openMedia(history), chat))
 
+      if (r.missing?.trim()) db.addGap(r.missing.trim().slice(0, 200))
       // The team may have replied, or the bot may have been turned off, while Claude was thinking.
-      if (isPaused(chat) || !serves(chat)) return
+      if (!db.conversation(chat) || isPaused(chat) || !serves(chat)) return
 
       const text = r.reply.trim()
       if (text) {
@@ -120,6 +181,8 @@ export function createAssistant(
         }
       }
       if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer)
+      // The bot has now read and answered what was missed. Other reasons wait for a person.
+      else if ([TEXTS.pt.missed, TEXTS.en.missed].includes(db.conversation(chat)!.reason)) db.pause(chat, 0, '')
     } catch (e) {
       console.error(`[${chat}] failed to reply:`, e)
       await handOff(chat, texts().failed)
@@ -150,6 +213,13 @@ export function createAssistant(
         throw e
       }
     },
+    /** Erases everything stored about a conversation. */
+    forget(chat: string) {
+      clearTimeout(timers.get(chat))
+      timers.delete(chat)
+      for (const m of db.history(chat, -1)) media.delete(m.id)
+      db.forget(chat)
+    },
     receive(m: Incoming) {
       if (alerts.delete(m.id)) return // echo of an alert sent by the bot itself
       // Conversations the bot doesn't serve aren't stored either.
@@ -163,7 +233,12 @@ export function createAssistant(
         db.pause(m.chat, until, '')
         return
       }
-      if (Date.now() - m.sent_at > MAX_AGE || isPaused(m.chat)) return
+      if (m.media) {
+        media.set(m.id, m.media)
+        if (media.size > 200) media.delete(media.keys().next().value!)
+      }
+      if (isPaused(m.chat)) return
+      if (Date.now() - m.sent_at > MAX_AGE) return flagMissed(m.chat)
       schedule(m.chat)
     },
     /** On connect: picks up customers who were recently left without a reply. */
@@ -175,6 +250,7 @@ export function createAssistant(
     stop() {
       for (const t of timers.values()) clearTimeout(t)
       timers.clear()
+      clearTimeout(missedTimer)
     },
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
-import { fileNameFor, formatPage, parsePage } from '../web/src/lib/knowledge.ts'
+import { addAnswer, fileNameFor, formatPage, moved, parsePage } from '../web/src/lib/knowledge.ts'
 
 const lines = (s: string) => s.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean)
 
@@ -26,4 +26,19 @@ test('names the file after the page title', () => {
   assert.equal(fileNameFor('Preços e prazos!', []), 'precos-e-prazos.md')
   assert.equal(fileNameFor('Company', ['company.md']), 'company-2.md')
   assert.equal(fileNameFor('???', []), 'page.md')
+})
+
+test('an answer joins the existing list of questions, or creates one', () => {
+  const page = parsePage('# A\n\n## Perguntas frequentes\n\n### Old?\nYes.\n\n## Hours\n8 to 18')
+  addAnswer(page, 'New?', 'No.', 'FAQ')
+  assert.match(formatPage(page), /### Old\?\nYes\.\n\n### New\?\nNo\.\n\n## Hours/)
+  const empty = parsePage('# B')
+  addAnswer(empty, 'New?', 'No.', 'FAQ')
+  assert.equal(formatPage(empty), '# B\n\n## FAQ\n\n### New?\nNo.\n')
+})
+
+test('moves a part, but never past the ends', () => {
+  const list = [1, 2, 3].map((id) => ({ id, title: '', text: '' }))
+  const ids = (id: number, by: -1 | 1) => moved(list, id, by).map((p) => p.id)
+  assert.deepEqual([ids(2, -1), ids(3, 1), ids(1, -1)], [[2, 1, 3], [1, 2, 3], [1, 2, 3]])
 })

@@ -5,6 +5,7 @@ import { createAssistant } from './assistant.ts'
 import { createResponder } from './claude.ts'
 import { createDashboard } from './dashboard.ts'
 import { openDatabase } from './database.ts'
+import { createTranscriber } from './transcribe.ts'
 import { createWhatsApp } from './whatsapp.ts'
 
 // Version 0.1.0 used Portuguese names for variables and files: keep existing installs working.
@@ -49,7 +50,10 @@ const whatsapp = createWhatsApp(join(dataDir, 'whatsapp'), {
   connected: () => assistant.resume(),
   sentText: (id) => db.text(id),
 })
-const assistant = createAssistant(db, respond, whatsapp.channel)
+const { TRANSCRIPTION_URL, TRANSCRIPTION_KEY, TRANSCRIPTION_MODEL, TRANSCRIPTION_LANGUAGE } = process.env
+const assistant = createAssistant(db, respond, whatsapp.channel, {
+  transcribe: createTranscriber(TRANSCRIPTION_URL, TRANSCRIPTION_KEY, TRANSCRIPTION_MODEL || undefined, TRANSCRIPTION_LANGUAGE),
+})
 const dashboard = createDashboard({ password: readPassword(), knowledge, db, respond, assistant, whatsapp })
 
 dashboard.listen(port, host, () => console.log(`ChatClerk dashboard: http://localhost:${port} (any username)`))
