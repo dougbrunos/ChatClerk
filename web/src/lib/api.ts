@@ -4,6 +4,8 @@ import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
 export type { Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
+export const isPaused = (c: Conversation) => c.paused_until > Date.now()
+export const needsHelp = (c: Conversation) => isPaused(c) && !!c.reason
 export type State = WhatsAppState & { settings: Settings; conversations: Conversation[] }
 export type Usage = ReturnType<Database['usageSince']> & { apiKey: boolean }
 export type KnowledgeFile = { name: string; content: string }

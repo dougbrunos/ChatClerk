@@ -1,73 +1,118 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowLeftIcon, BotIcon, HeadsetIcon, MessagesSquareIcon, PowerOffIcon, TriangleAlertIcon, UserIcon, type LucideIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bar } from '@/components/bar.tsx'
+import { Composer } from '@/components/composer.tsx'
+import { Hex } from '@/components/hex.tsx'
 import { MessageList } from '@/components/message-list.tsx'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { api, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
+import { api, needsHelp, isPaused, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 import { cn } from '@/lib/utils'
 
 const EMPTY: Record<Settings['mode'], Text> = {
-  off: 'The bot is off. In Settings, choose Test or On.',
+  off: 'The bot is off. In Settings, choose Testing or On.',
   test: 'In test mode, only messages sent by the test numbers to the connected number appear here.',
   on: 'Messages that arrive from now on appear here.',
 }
-const isPaused = (c: Conversation) => c.paused_until > Date.now()
+const STEPS: Text[] = ['Open WhatsApp on the phone', 'Tap Linked devices, then Link a device', 'Point the phone at this code']
+
+/** Who is handling the conversation sets the color of its hexagon. */
+type Status = { text: Text; icon: LucideIcon; hex: string; line?: string }
+const HELP: Status = { text: 'Needs assistance', icon: TriangleAlertIcon, hex: 'bg-destructive dark:text-black', line: 'font-medium text-destructive' }
+const TEAM: Status = { text: 'Team is handling it', icon: HeadsetIcon, hex: 'bg-primary text-primary-foreground' }
+const BOT: Status = { text: 'Bot is handling it', icon: BotIcon, hex: 'bg-brand' }
+const OFF: Status = { text: 'Bot is off', icon: PowerOffIcon, hex: 'bg-muted text-muted-foreground' }
 
 export function Conversations({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
-  const { t, media } = useText()
+  const { t, media, locale } = useText()
   const [chat, setChat] = useState<string>()
   const [drafts, setDrafts] = useState<Record<string, string>>({}) // one per conversation, so switching never loses text
   const { conversations, settings, qr } = state
   const selected = conversations.find((c) => c.chat === chat)
+  const mustConnect = !!qr
+  useEffect(() => { if (mustConnect) setChat(undefined) }, [mustConnect]) // makes room for the code
 
-  const statusOf = (c: Conversation): Text => isPaused(c)
-    ? (c.reason ? 'Needs assistance' : 'Team is handling it')
-    : settings.mode === 'off' ? 'Bot is off' : 'Bot is handling it'
+  const statusOf = (c: Conversation) => needsHelp(c) ? HELP : isPaused(c) ? TEAM : settings.mode === 'off' ? OFF : BOT
+  const when = (time: number) => new Date(time).toDateString() === new Date().toDateString()
+    ? new Date(time).toLocaleTimeString(locale, { timeStyle: 'short' })
+    : new Date(time).toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })
+
+  if (!conversations.length) {
+    return qr ? <Connect qr={qr} /> : <Empty title={t('No conversations yet.')} text={t(EMPTY[settings.mode])} />
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      {qr && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('Connect WhatsApp')}</CardTitle>
-            <CardDescription>{t("On your phone: WhatsApp › Linked devices › Link a device. Use a separate number, never your company's main one.")}</CardDescription>
-          </CardHeader>
-          <CardContent><img src={qr} width={280} height={280} alt={t('QR code to connect WhatsApp')} className="rounded-lg bg-white" /></CardContent>
-        </Card>
-      )}
-      {!conversations.length ? (
-        <Card><CardContent className="text-muted-foreground">{t('No conversations yet.')} {t(EMPTY[settings.mode])}</CardContent></Card>
-      ) : (
-        <div className="grid items-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)]">
-          <ul aria-label={t('Conversations')} className="-m-1 flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto p-1 md:max-h-[75vh]">
-            {conversations.map((c) => (
+    <div className="flex h-full flex-col overflow-y-auto md:grid md:grid-cols-[20rem_minmax(0,1fr)] md:overflow-hidden">
+      <section className={cn('flex min-h-0 flex-col md:border-r', selected && 'hidden md:flex')}>
+        <Bar title={t('Conversations')} />
+        <ul aria-label={t('Conversations')} className="min-h-0 flex-1 overflow-y-auto p-2">
+          {conversations.map((c) => {
+            const status = statusOf(c)
+            return (
               <li key={c.chat}>
-                <Button variant="outline" aria-pressed={c.chat === chat} onClick={() => setChat(c.chat)}
-                  className={cn('h-auto w-full flex-col items-stretch gap-1 px-3 py-2 text-left', c.chat === chat && 'border-brand dark:border-brand')}>
-                  <span className="truncate">{c.name || c.chat}</span>
-                  <span className="truncate font-normal text-muted-foreground">{media(c.last_text)}</span>
-                  <Badge variant={isPaused(c) && c.reason ? 'destructive' : 'secondary'}>{t(statusOf(c))}</Badge>
-                </Button>
+                <button type="button" aria-pressed={c.chat === chat} onClick={() => setChat(c.chat)}
+                  className="flex w-full items-center gap-3 rounded-xl p-2.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted">
+                  <Hex className={status.hex}>{initials(c.name) || <UserIcon />}</Hex>
+                  <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
+                    <span className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1 truncate font-medium">{c.name || c.chat}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{when(c.sent_at)}</span>
+                    </span>
+                    <span className="truncate text-muted-foreground">{media(c.last_text)}</span>
+                    <span className={cn('flex items-center gap-1 text-xs text-muted-foreground', status.line)}><status.icon aria-hidden className="size-3.5" />{t(status.text)}</span>
+                  </span>
+                </button>
               </li>
-            ))}
-          </ul>
-          {selected
-            ? <Thread key={selected.chat} conversation={selected} refresh={refresh}
-                draft={drafts[selected.chat] ?? ''} setDraft={(text) => setDrafts((all) => ({ ...all, [selected.chat]: text }))} />
-            : <Card><CardContent className="text-muted-foreground">{t('Choose a conversation.')}</CardContent></Card>}
-        </div>
-      )}
+            )
+          })}
+        </ul>
+      </section>
+      {selected
+        ? <Thread key={selected.chat} conversation={selected} status={statusOf(selected)} refresh={refresh} close={() => setChat(undefined)} mustConnect={mustConnect}
+            draft={drafts[selected.chat] ?? ''} setDraft={(text) => setDrafts((all) => ({ ...all, [selected.chat]: text }))} />
+        : qr ? <Connect qr={qr} />
+        : <div className="hidden md:block"><Empty title={t('Choose a conversation.')} text={t('You can read the history, reply and take over from the bot.')} /></div>}
     </div>
   )
 }
 
-type ThreadProps = { conversation: Conversation; refresh: () => Promise<void>; draft: string; setDraft: (text: string) => void }
+const initials = (name: string) => (name.match(/\p{L}+/gu) ?? []).slice(0, 2).map((word) => word[0]!.toUpperCase()).join('')
 
-function Thread({ conversation: c, refresh, draft, setDraft }: ThreadProps) {
+function Empty({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="grid h-full place-content-center justify-items-center gap-2 p-6 text-center">
+      <Hex className="mb-2 size-16 bg-muted text-brand [&_svg]:size-7"><MessagesSquareIcon /></Hex>
+      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+      <p className="max-w-sm text-muted-foreground">{text}</p>
+    </div>
+  )
+}
+
+function Connect({ qr }: { qr: string }) {
+  const { t } = useText()
+  return (
+    <div className="grid min-h-full place-content-center gap-8 p-6 lg:grid-cols-[auto_20rem] lg:items-center lg:gap-12">
+      <img src={qr} width={280} height={280} alt={t('QR code to connect WhatsApp')} className="order-last w-full max-w-70 rounded-2xl border bg-white p-2 lg:order-none" />
+      <div className="grid max-w-sm gap-5">
+        <h2 className="text-2xl font-semibold tracking-tight">{t('Connect WhatsApp')}</h2>
+        <ol className="grid gap-3">
+          {STEPS.map((step, i) => (
+            <li key={step} className="flex items-center gap-3"><Hex className="size-8 text-xs">{i + 1}</Hex>{t(step)}</li>
+          ))}
+        </ol>
+        <p className="text-muted-foreground">{t("Use a separate number, never your company's main one.")}</p>
+      </div>
+    </div>
+  )
+}
+
+type ThreadProps = {
+  conversation: Conversation; status: Status; refresh: () => Promise<void>; close: () => void; mustConnect: boolean
+  draft: string; setDraft: (text: string) => void
+}
+
+function Thread({ conversation: c, status, refresh, close, mustConnect, draft, setDraft }: ThreadProps) {
   const { t } = useText()
   const attempt = useAttempt()
   const [messages, setMessages] = useState<Message[]>([])
@@ -83,13 +128,10 @@ function Thread({ conversation: c, refresh, draft, setDraft }: ThreadProps) {
     return () => { current = false }
   }, [c.chat, c.sent_at, c.last_text, c.paused_until])
 
-  async function send(e?: FormEvent) {
-    e?.preventDefault()
-    const text = draft.trim()
-    if (!text || sending) return
+  async function send() {
     setSending(true)
     await attempt(async () => {
-      await api.send(c.chat, text)
+      await api.send(c.chat, draft.trim())
       setDraft('')
     })
     await refresh() // even a failed attempt takes over the conversation
@@ -97,34 +139,24 @@ function Thread({ conversation: c, refresh, draft, setDraft }: ThreadProps) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle><h2>{c.name || c.chat}</h2></CardTitle>
-        {c.name && <CardDescription>{c.chat}</CardDescription>}
-        <CardAction>
-          <Button variant="outline" onClick={() => attempt(async () => { await (paused ? api.resume(c.chat) : api.pause(c.chat)); await refresh() })}>
-            {paused ? t('Return to bot') : t('Take over conversation')}
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {paused && c.reason && <p className="font-medium text-destructive">{t('Reason')}: {c.reason}</p>}
-        <MessageList messages={messages} role="region" aria-label={t('Messages')} />
-        <form onSubmit={send} className="grid gap-2">
-          <Label htmlFor="reply">{t('Reply to the customer')}</Label>
-          <div className="flex items-end gap-2">
-            <Textarea id="reply" rows={1} maxLength={4000} readOnly={sending} className="max-h-40 min-h-8 py-1.5" value={draft} onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                // Enter sends and Shift+Enter breaks the line, as in WhatsApp Web. Touch keyboards have no Shift+Enter.
-                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return
-                e.preventDefault()
-                void send()
-              }} />
-            <Button type="submit" disabled={sending || !draft.trim()}>{sending ? t('Sending…') : t('Send')}</Button>
-          </div>
-        </form>
-      </CardContent>
-      <CardFooter className="text-muted-foreground">{t('When you reply, here or from your phone, the bot stays quiet in this conversation for 12 hours.')}</CardFooter>
-    </Card>
+    <section className="flex min-h-0 flex-1 flex-col">
+      <Bar title={c.name || c.chat} detail={c.name && c.chat}
+        before={<>
+          <Button variant="ghost" size="icon-lg" aria-label={t('Back')} className={cn('-ml-2', !mustConnect && 'md:hidden')} onClick={close}><ArrowLeftIcon /></Button>
+          <Hex className={cn('hidden sm:grid', status.hex)}><status.icon /></Hex>
+        </>}>
+        <Button variant={paused ? 'default' : 'outline'} size="lg" onClick={() => attempt(async () => { await (paused ? api.resume(c.chat) : api.pause(c.chat)); await refresh() })}>
+          {paused ? t('Return to bot') : t('Take over')}
+        </Button>
+      </Bar>
+      {needsHelp(c) && (
+        <p className="flex shrink-0 gap-2 border-b bg-destructive/10 px-4 py-2.5 text-destructive md:px-6">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" /><span><strong className="font-semibold">{t('Needs assistance')}:</strong> {c.reason}</span>
+        </p>
+      )}
+      <MessageList messages={messages} role="region" aria-label={t('Messages')} />
+      <Composer label={t('Reply to the customer')} value={draft} onChange={setDraft} onSend={send} busy={sending}
+        hint={sending ? t('Sending…') : t('When you reply, here or from your phone, the bot stays quiet in this conversation for 12 hours.')} />
+    </section>
   )
 }

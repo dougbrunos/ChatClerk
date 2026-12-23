@@ -1,19 +1,20 @@
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { FileTextIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { Bar } from '@/components/bar.tsx'
 import { useConfirm } from '@/components/confirm.tsx'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { api, type KnowledgeFile } from '@/lib/api.ts'
 import { useText } from '@/lib/i18n.ts'
 import { fileNameFor, formatPage, newItem, newTopic, parsePage, type Item, type Page, type Topic } from '@/lib/knowledge.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
+
+const titleOf = (f: KnowledgeFile) => parsePage(f.content).title || f.name.replace(/\.md$/, '')
 
 /** The bot reads Markdown files; people see pages, topics and items. */
 export function Knowledge() {
@@ -93,33 +94,37 @@ export function Knowledge() {
   })
 
   return (
-    <Card className="overflow-visible">
-      <CardHeader>
-        <CardTitle><h2>{t('What the bot knows')}</h2></CardTitle>
-        <CardDescription>{t('The bot only answers from what is written here. Write as you would explain it to a new colleague.')}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        <div className="flex max-w-lg items-end gap-2">
-          <div className="grid min-w-0 flex-1 gap-2">
-            <Label htmlFor="page">{t('Page')}</Label>
-            <Select value={name} onValueChange={async (next) => { if (next && await mayLeave()) show(files.find((f) => f.name === next)) }}>
-              <SelectTrigger id="page" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent position="popper">
-                {files.map((f) => <SelectItem key={f.name} value={f.name}>{parsePage(f.content).title || f.name.replace(/\.md$/, '')}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button variant="outline" onClick={() => setCreating(true)}>{t('New page')}</Button>
-        </div>
+    <div className="flex h-full flex-col md:grid md:grid-cols-[20rem_minmax(0,1fr)]">
+      <section className="flex min-h-0 shrink-0 flex-col md:border-r">
+        <Bar title={t('Knowledge')}>
+          <Button variant="outline" size="lg" onClick={() => setCreating(true)}><PlusIcon />{t('New page')}</Button>
+        </Bar>
+        <ul aria-label={t('Pages')} className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 md:min-h-0 md:shrink md:flex-col md:overflow-y-auto md:border-b-0">
+          {files.map((f) => (
+            <li key={f.name} className="shrink-0">
+              <button type="button" aria-pressed={f.name === name} onClick={async () => { if (f.name !== name && await mayLeave()) show(f) }}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:[&_svg]:text-brand">
+                <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="max-w-48 truncate md:max-w-none">{titleOf(f)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-auto hidden p-6 text-muted-foreground md:block">{t('The bot only answers from what is written here. Write as you would explain it to a new colleague.')}</p>
+      </section>
 
+      <section className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex max-w-3xl flex-col gap-6 p-4 md:p-6">
         {page && <>
+          <h2 className="text-2xl font-semibold tracking-tight">{titleOf(files.find((f) => f.name === name)!)}</h2>
           <div className="grid gap-2">
             <Label htmlFor="intro">{t('Introduction (optional)')}</Label>
             <Textarea id="intro" className="max-h-80" value={page.intro} onChange={(e) => setPage({ ...page, intro: e.target.value })} />
           </div>
 
           <section className="grid gap-2" aria-label={t('Topics')}>
-            <h3 className="font-medium">{t('Topics')}</h3>
+            <h3 className="text-base font-semibold">{t('Topics')}</h3>
             <Accordion type="multiple" value={open} onValueChange={setOpen} className="gap-2">
               {page.topics.map((topic) => (
                 <Part key={topic.id} part={topic} edit={(change) => editTopic(topic.id, change)}
@@ -147,11 +152,13 @@ export function Knowledge() {
             }}><PlusIcon />{t('Add topic')}</Button>
           </section>
         </>}
-      </CardContent>
-      <CardFooter className="sticky bottom-0 z-10 gap-3 bg-muted">
-        <Button disabled={!dirty} onClick={save}>{t('Save')}</Button>
-        <span role="status" className="text-muted-foreground">{dirty ? t('Unsaved changes') : ''}</span>
-      </CardFooter>
+          </div>
+        </div>
+        <footer className="flex min-h-14 shrink-0 items-center justify-end gap-3 border-t px-4 py-2 md:px-6">
+          <span role="status" className="text-muted-foreground">{dirty ? t('Unsaved changes') : ''}</span>
+          <Button size="lg" className="px-4" disabled={!dirty} onClick={save}>{t('Save')}</Button>
+        </footer>
+      </section>
 
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent showCloseButton={false}>
@@ -171,7 +178,7 @@ export function Knowledge() {
           </form>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   )
 }
 
@@ -182,12 +189,12 @@ function Part({ part, edit, remove, children }: PartProps) {
   const { t } = useText()
   const empty = !part.text.trim() && !part.items?.length
   return (
-    <AccordionItem value={String(part.id)} className="rounded-lg border px-3 not-last:border-b">
+    <AccordionItem value={String(part.id)} className="rounded-xl border bg-card px-4 not-last:border-b">
       <AccordionTrigger className="min-w-0 hover:no-underline">
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate">{part.title || t('Untitled')}</span>
           <span className="truncate font-normal text-muted-foreground">
-            {empty ? t('Empty: the bot will call the team') : [part.text.split('\n')[0], ...(part.items ?? []).map((i) => i.title)].filter(Boolean).join(' · ')}
+            {empty ? t('Empty: the bot will call the team') : [part.text.split('\n')[0], ...(part.items ?? []).map((i) => i.title)].filter(Boolean).join(', ')}
           </span>
         </span>
       </AccordionTrigger>

@@ -51,7 +51,7 @@ Open <http://localhost:3333> with any username and the password shown in the ter
 1. In **Knowledge**, fill in the topics about your company: hours, address, questions and answers. No Markdown needed; the dashboard writes the files.
 2. In **Test**, chat with it without using WhatsApp.
 3. Scan the QR code with your phone.
-4. In **Settings**, start in **Test** mode with only your own number. Turn it on for everyone once you're happy with it.
+4. In **Settings**, start in **Testing** mode with only your own number. Turn it on for everyone once you're happy with it.
 
 If the number uses WhatsApp Business, turn off its automatic greeting and away messages: ChatClerk mistakes them for replies from your team and goes quiet.
 

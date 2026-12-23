@@ -96,3 +96,29 @@
     @apply font-sans;
     }
 }
+
+/* Black frame of the brand: a sidebar on wide screens, top and bottom bars on phones. */
+@layer components {
+  .shell {
+    display: grid;
+    height: 100dvh;
+    background: #0a0a0a;
+    grid-template: "logo language" auto "status status" auto "main main" minmax(0, 1fr) "nav nav" auto / 1fr auto;
+
+    & > :not(main, nav) { margin-inline: 1rem; }
+    & > :not(main, nav, [role="status"]) { margin-block: 0.625rem 0.5rem; }
+    & > [role="status"] { margin-bottom: 0.625rem; }
+    & > nav { padding: 0.125rem 0.25rem max(0.125rem, env(safe-area-inset-bottom)); }
+  }
+  @media (width >= 64rem) {
+    .shell {
+      grid-template: "logo main" auto "nav main" minmax(0, 1fr) "status main" auto "language main" auto / 15rem minmax(0, 1fr);
+
+      & > :not(main, nav, [role="status"]) { margin-block: 1rem; }
+      & > h1:first-child:first-child { margin: 1.25rem 1.5rem 1.5rem; }
+      & > [role="status"] { margin-block: 0; }
+      & > nav { padding: 0 0.75rem; }
+    }
+  }
+}
+@media (prefers-color-scheme: dark) { .shell > main { border-inline-start: 1px solid var(--border); } }

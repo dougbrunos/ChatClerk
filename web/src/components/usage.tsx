@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Bar } from '@/components/bar.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, type Usage as UsageData } from '@/lib/api.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
@@ -37,63 +37,74 @@ export function Usage({ active, version }: { active: boolean; version: unknown }
   }).format(value)
   const count = (value: number) => new Intl.NumberFormat(locale).format(value)
 
-  if (!periods) return <p className="text-muted-foreground">{t('Loading…')}</p>
-  const month = periods[2]!
+  const month = periods?.[2]
+  const highest = Math.max(...(month?.conversations.map((c) => c.cost) ?? []))
+  const rows: [Text, (p: UsageData) => string][] = [
+    ['Calls to Claude', (p) => count(p.customers.calls)],
+    ['Average per call', (p) => p.customers.calls ? money(p.customers.cost / p.customers.calls) : '–'],
+    ['Tokens read', (p) => count(p.customers.input)],
+    ['Tokens written', (p) => count(p.customers.output)],
+    ['Tests, not included above', (p) => money(p.tests.cost)],
+  ]
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground">
-        {month.apiKey
-          ? t('Estimates in US dollars. The official bill is in the Anthropic Console.')
-          : t('No API key is set, so ChatClerk uses the Claude account logged in on this machine. On a subscription these amounts are not charged: they show what the same usage would cost through the API.')}
-      </p>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {periods.map((p, i) => (
-          <Card key={PERIODS[i]}>
-            <CardHeader>
-              <CardDescription><h2>{t(PERIODS[i]!)}</h2></CardDescription>
-              <CardTitle className="text-2xl tabular-nums">{money(p.customers.cost)}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums [&_dt]:text-muted-foreground">
-                <dt>{t('Calls to Claude')}</dt><dd className="text-right">{count(p.customers.calls)}</dd>
-                <dt>{t('Average per call')}</dt><dd className="text-right">{p.customers.calls ? money(p.customers.cost / p.customers.calls) : '–'}</dd>
-                <dt>{t('Tokens read')}</dt><dd className="text-right">{count(p.customers.input)}</dd>
-                <dt>{t('Tokens written')}</dt><dd className="text-right">{count(p.customers.output)}</dd>
-                <dt>{t('Tests, not included above')}</dt><dd className="text-right">{money(p.tests.cost)}</dd>
-              </dl>
-            </CardContent>
-          </Card>
-        ))}
+    <div className="flex h-full flex-col">
+      <Bar title={t('Usage')} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!periods || !month ? <p className="p-6 text-muted-foreground">{t('Loading…')}</p> : (
+          <div className="mx-auto flex max-w-4xl flex-col gap-10 p-4 md:p-6">
+            <section className="grid gap-4">
+              {/* One table instead of a card per period: the point is to compare them. */}
+              <table className="w-full text-right tabular-nums [&_td]:py-2.5 [&_td]:pl-2 [&_th]:py-2.5 [&_th]:font-normal [&_th]:text-muted-foreground">
+                <thead>
+                  <tr><td />{PERIODS.map((period) => <th key={period} scope="col" className="pl-2">{t(period)}</th>)}</tr>
+                </thead>
+                <tbody className="[&_tr]:border-t">
+                  <tr>
+                    <th scope="row" className="text-left">{t('Cost')}</th>
+                    {periods.map((p, i) => <td key={i} className="text-sm font-semibold tracking-tight sm:py-5! sm:text-2xl lg:text-3xl">{money(p.customers.cost)}</td>)}
+                  </tr>
+                  {rows.map(([label, value]) => (
+                    <tr key={label}><th scope="row" className="text-left">{t(label)}</th>{periods.map((p, i) => <td key={i}>{value(p)}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="max-w-prose text-muted-foreground">
+                {month.apiKey
+                  ? t('Estimates in US dollars. The official bill is in the Anthropic Console.')
+                  : t('No API key is set, so ChatClerk uses the Claude account logged in on this machine. On a subscription these amounts are not charged: they show what the same usage would cost through the API.')}
+              </p>
+            </section>
+            <section className="grid gap-3">
+              <h3 className="text-base font-semibold">{t('By conversation, this month')}</h3>
+              {!month.conversations.length ? <p className="text-muted-foreground">{t('Nothing recorded yet. Usage counts from this version on.')}</p> : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t('Customer')}</TableHead>
+                      <TableHead className="text-right">{t('Calls to Claude')}</TableHead>
+                      <TableHead className="text-right">{t('Cost')}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {month.conversations.map((c) => (
+                      <TableRow key={c.chat}>
+                        <TableCell className="w-full max-w-0 py-3">
+                          <span className="block truncate">{c.name || c.chat}</span>
+                          <span aria-hidden className="mt-1.5 block h-1.5 rounded-full bg-brand" style={{ width: `${highest ? (c.cost / highest) * 100 : 0}%` }} />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{count(c.calls)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{money(c.cost)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              <p className="max-w-prose text-muted-foreground">{t('Every call sends all of Knowledge and the recent messages, so long pages make every reply more expensive.')}</p>
+            </section>
+          </div>
+        )}
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle><h2>{t('By conversation, this month')}</h2></CardTitle>
-          <CardDescription>{t('Every call sends all of Knowledge and the recent messages, so long pages make every reply more expensive.')}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!month.conversations.length ? <p className="text-muted-foreground">{t('Nothing recorded yet. Usage counts from this version on.')}</p> : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Customer')}</TableHead>
-                  <TableHead className="text-right">{t('Calls to Claude')}</TableHead>
-                  <TableHead className="text-right">{t('Cost')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {month.conversations.map((c) => (
-                  <TableRow key={c.chat}>
-                    <TableCell className="max-w-40 truncate">{c.name || c.chat}</TableCell>
-                    <TableCell className="text-right tabular-nums">{count(c.calls)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(c.cost)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
     </div>
   )
 }

@@ -1,9 +1,10 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { BotIcon, RotateCcwIcon, TriangleAlertIcon } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Bar } from '@/components/bar.tsx'
+import { Composer } from '@/components/composer.tsx'
+import { Hex } from '@/components/hex.tsx'
 import { MessageList } from '@/components/message-list.tsx'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { api, type RehearsalMessage } from '@/lib/api.ts'
 import { useText } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -17,10 +18,8 @@ export function Rehearsal() {
   const [busy, setBusy] = useState(false)
   const round = useRef(0) // "Start over" makes a reply still on its way irrelevant
 
-  async function send(e: FormEvent) {
-    e.preventDefault()
+  async function send() {
     const text = question.trim()
-    if (!text || busy) return
     const current = round.current
     const history: RehearsalMessage[] = [...messages, { author: 'customer', text }]
     setMessages(history); setHandoff(undefined); setQuestion(''); setBusy(true)
@@ -39,21 +38,24 @@ export function Rehearsal() {
   }
 
   return (
-    <Card>
-      <CardHeader><CardTitle><h2>{t('Chat with the bot without using WhatsApp')}</h2></CardTitle></CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {!messages.length && <p className="text-muted-foreground">{t('Write a message as if you were a customer.')}</p>}
-        <MessageList messages={messages} role="log" aria-label={t('Messages')}
-          footer={handoff !== undefined && <p className="font-medium text-destructive">{t('Would call the team')}. {t('Reason')}: {handoff}</p>} />
-        <form onSubmit={send} className="flex flex-wrap items-end gap-2">
-          <div className="grid min-w-60 flex-1 gap-2">
-            <Label htmlFor="question">{t('Customer message')}</Label>
-            <Input id="question" required maxLength={4000} autoComplete="off" value={question} onChange={(e) => setQuestion(e.target.value)} />
+    <div className="flex h-full flex-col">
+      <Bar title={t('Test the bot')} detail={t('Nothing here goes to WhatsApp.')}>
+        <Button variant="outline" size="lg" disabled={!messages.length} onClick={() => { round.current++; setMessages([]); setHandoff(undefined) }}><RotateCcwIcon />{t('Start over')}</Button>
+      </Bar>
+      <MessageList messages={messages} role="log" aria-label={t('Messages')} footer={
+        !messages.length ? (
+          <div className="m-auto grid justify-items-center gap-2 text-center">
+            <Hex className="mb-2 size-16 [&_svg]:size-7"><BotIcon /></Hex>
+            <p className="text-lg font-semibold tracking-tight">{t('Write a message as if you were a customer.')}</p>
+            <p className="max-w-sm text-muted-foreground">{t('The bot replies with what is in Knowledge, exactly as it would on WhatsApp.')}</p>
           </div>
-          <Button type="submit" disabled={busy}>{busy ? t('Replying…') : t('Send')}</Button>
-          <Button type="button" variant="outline" onClick={() => { round.current++; setMessages([]); setHandoff(undefined) }}>{t('Start over')}</Button>
-        </form>
-      </CardContent>
-    </Card>
+        ) : handoff !== undefined && (
+          <p className="mt-3 flex gap-2 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-destructive">
+            <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" /><span><strong className="font-semibold">{t('Would call the team')}:</strong> {handoff}</span>
+          </p>
+        )} />
+      <Composer label={t('Customer message')} value={question} onChange={setQuestion} onSend={send} busy={busy}
+        hint={busy ? t('Replying…') : t('Tests also use Claude and count in Usage.')} />
+    </div>
   )
 }

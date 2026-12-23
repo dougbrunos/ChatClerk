@@ -51,7 +51,7 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 1. Em **Conhecimento**, preencha os tópicos sobre a empresa: horário, endereço, perguntas e respostas. Não precisa saber Markdown; o painel escreve os arquivos.
 2. Em **Testar**, converse com ele sem usar o WhatsApp.
 3. Leia o QR Code no celular.
-4. Em **Ajustes**, comece no modo **Teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
+4. Em **Ajustes**, comece no modo **Em teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
 
 Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
 
