@@ -21,6 +21,7 @@ export const api = {
   state: () => call<State>('GET', 'state'),
   messages: (chat: string) => call<Message[]>('GET', `messages?chat=${encodeURIComponent(chat)}`),
   saveSettings: (settings: Settings) => call('PUT', 'settings', settings),
+  send: (chat: string, text: string) => call('POST', 'send', { chat, text }),
   pause: (chat: string) => call('POST', 'pause', { chat }),
   resume: (chat: string) => call('POST', 'resume', { chat }),
   logout: () => call('POST', 'logout', {}),

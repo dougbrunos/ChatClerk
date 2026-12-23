@@ -10,9 +10,11 @@ import { textOf } from '../src/whatsapp.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'chatclerk-'))
 const db = openDatabase(':memory:')
+const sent: string[][] = []
 const dashboard = createDashboard({
   password: 'sec:ret', knowledge: folder, db,
   respond: async () => ({ reply: 'hi', handoff: false, reason: '' }),
+  assistant: { sendAsTeam: async (chat, text) => { sent.push([chat, text]) } },
   whatsapp: { state: () => ({ connection: 'qr', qr: 'abc' }), logout: async () => {} },
 })
 let base = ''
@@ -46,6 +48,13 @@ test('files cannot escape the knowledge folder', async () => {
   }
   assert.equal((await put('/api/file', { name: 'preços.md', content: 'b' })).status, 200)
   assert.equal(readFileSync(join(folder, 'preços.md'), 'utf8'), 'b')
+})
+
+test('sends a reply, but never an empty one', async () => {
+  const send = (text: string) => request('/api/send', { method: 'POST', body: JSON.stringify({ chat: '55', text }) })
+  assert.equal((await send('  ')).status, 400)
+  assert.equal((await send(' hi ')).status, 200)
+  assert.deepEqual(sent, [['55', 'hi']])
 })
 
 test('validates settings', async () => {

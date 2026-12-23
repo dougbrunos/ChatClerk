@@ -71,6 +71,28 @@ test('a team reply from the phone silences the bot, even while Claude is thinkin
   assert.deepEqual(c.sent, [])
 })
 
+test('a reply from the dashboard is sent, silences the bot and is not duplicated by its echo', async () => {
+  const c = scenario({}, async () => { await sleep(40); return ok('too late') })
+  c.receive('hi')
+  await sleep(25)
+  await c.assistant.sendAsTeam(CUSTOMER, 'Hi, this is Bia')
+  const saved = c.db.history(CUSTOMER).at(-1)!
+  c.receive(saved.text, { id: saved.id, author: 'team' })
+  c.receive('thanks')
+  await sleep(100)
+  assert.deepEqual(c.sent, ['Hi, this is Bia'])
+  assert.deepEqual(c.db.history(CUSTOMER).map((m) => m.author), ['customer', 'team', 'customer'])
+})
+
+test('a dashboard reply that fails is reported and not kept as sent', async () => {
+  const c = scenario()
+  c.db.touch(CUSTOMER, 'j')
+  c.failure.send = true
+  await assert.rejects(c.assistant.sendAsTeam(CUSTOMER, 'hi'), /disconnected/)
+  await assert.rejects(c.assistant.sendAsTeam('000', 'hi'), /not found/)
+  assert.equal(c.db.history(CUSTOMER).length, 0)
+})
+
 test('the echo of its own message does not count as a team reply', async () => {
   const c = scenario()
   c.receive('hi')

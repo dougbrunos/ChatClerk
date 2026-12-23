@@ -5,9 +5,9 @@
 Atendente de WhatsApp open source que roda na sua máquina, responde com o Claude e chama uma pessoa quando não sabe.
 
 - Conecta por QR Code, como o WhatsApp Web.
-- Responde só com base nos arquivos Markdown que você escreve.
+- Responde só com base no que você escreve no painel.
 - Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
-- Cala-se quando alguém da equipe responde pelo celular.
+- Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
 - Começa desligado e tem modo de teste para números escolhidos.
 
 > [!WARNING]
@@ -42,7 +42,7 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 
 ## Primeiros passos
 
-1. Em **Conhecimento**, descreva a empresa e o que o robô pode responder.
+1. Em **Conhecimento**, preencha os tópicos sobre a empresa: horário, endereço, perguntas e respostas. Não precisa saber Markdown; o painel escreve os arquivos.
 2. Em **Testar**, converse com ele sem usar o WhatsApp.
 3. Leia o QR Code no celular.
 4. Em **Ajustes**, comece no modo **Teste**, só com o seu número. Ligue para todos quando estiver satisfeito.

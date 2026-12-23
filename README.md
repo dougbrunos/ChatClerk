@@ -5,9 +5,9 @@
 Open-source WhatsApp assistant that runs on your own machine, answers with Claude and calls a human when it doesn't know.
 
 - Connects by QR code, like WhatsApp Web.
-- Answers only from the Markdown files you write.
+- Answers only from what you write in the dashboard.
 - Notifies your team when information is missing or the customer asks for a person.
-- Goes quiet when someone on your team replies from the phone.
+- Goes quiet when someone on your team replies, from the dashboard or the phone.
 - Starts turned off, with a test mode for chosen numbers.
 
 > [!WARNING]
@@ -42,7 +42,7 @@ Open <http://localhost:3333> with any username and the password shown in the ter
 
 ## Getting started
 
-1. In **Knowledge**, describe your company and what the bot may answer.
+1. In **Knowledge**, fill in the topics about your company: hours, address, questions and answers. No Markdown needed; the dashboard writes the files.
 2. In **Test**, chat with it without using WhatsApp.
 3. Scan the QR code with your phone.
 4. In **Settings**, start in **Test** mode with only your own number. Turn it on for everyone once you're happy with it.

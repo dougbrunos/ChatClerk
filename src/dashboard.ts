@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
 import { z } from 'zod'
-import type { Responder } from './assistant.ts'
+import type { Assistant, Responder } from './assistant.ts'
 import type { Database, Language } from './database.ts'
 import type { WhatsApp } from './whatsapp.ts'
 
@@ -28,6 +28,7 @@ const SettingsBody = z.object({
 })
 const FileBody = z.object({ name: z.string().regex(/^[\p{L}\p{N}_-]{1,60}\.md$/u, 'Invalid file name'), content: z.string() })
 const ChatBody = z.object({ chat: z.string() })
+const SendBody = z.object({ chat: z.string(), text: z.string().trim().min(1).max(4000) })
 const SimulationBody = z.object({
   history: z.array(z.object({ author: z.enum(['customer', 'bot']), text: z.string().min(1).max(4000) })).min(1).max(30),
 })
@@ -61,6 +62,7 @@ export function createDashboard(d: {
   knowledge: string
   db: Database
   respond: Responder
+  assistant: Pick<Assistant, 'sendAsTeam'>
   whatsapp: Pick<WhatsApp, 'state' | 'logout'>
 }) {
   const expected = digest(d.password)
@@ -81,6 +83,10 @@ export function createDashboard(d: {
       const { language } = d.db.settings()
       d.db.saveSettings(settings)
       if (settings.language !== language) translateTemplates(d.knowledge, language, settings.language)
+    },
+    'POST /api/send': async (req) => {
+      const { chat, text } = SendBody.parse(await readBody(req))
+      await d.assistant.sendAsTeam(chat, text)
     },
     'POST /api/pause': async (req) => {
       const { chat } = ChatBody.parse(await readBody(req))

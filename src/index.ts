@@ -25,6 +25,8 @@ const passwordFile = join(dataDir, 'password.txt')
 mkdirSync(dataDir, { recursive: true })
 chmodSync(dataDir, 0o700) // WhatsApp session and customer conversations
 renameOld(join(dataDir, 'conhecimento'), knowledge)
+renameOld(join(knowledge, 'empresa.md'), join(knowledge, 'company.md'))
+renameOld(join(knowledge, 'instrucoes.md'), join(knowledge, 'instructions.md'))
 renameOld(join(dataDir, 'senha.txt'), passwordFile)
 renameOld(join(dataDir, 'vazio'), join(dataDir, 'empty'))
 
@@ -48,7 +50,7 @@ const whatsapp = createWhatsApp(join(dataDir, 'whatsapp'), {
   sentText: (id) => db.text(id),
 })
 const assistant = createAssistant(db, respond, whatsapp.channel)
-const dashboard = createDashboard({ password: readPassword(), knowledge, db, respond, whatsapp })
+const dashboard = createDashboard({ password: readPassword(), knowledge, db, respond, assistant, whatsapp })
 
 dashboard.listen(port, host, () => console.log(`ChatClerk dashboard: http://localhost:${port} (any username)`))
 whatsapp.start()

@@ -133,6 +133,23 @@ export function createAssistant(
 
   return {
     handOff,
+    /** A person replies from the dashboard. Trying to send already takes over the conversation. */
+    async sendAsTeam(chat: string, text: string) {
+      const conversation = db.conversation(chat)
+      if (!conversation) throw new Error('Conversation not found')
+      clearTimeout(timers.get(chat))
+      timers.delete(chat)
+      db.pause(chat, Math.max(Date.now() + pauseHours * HOUR, conversation.paused_until), '')
+      // Save before sending, so the echo is recognized as already stored.
+      const id = channel.newId()
+      db.save({ id, chat, author: 'team', text, sent_at: Date.now() })
+      try {
+        await channel.send(conversation.jid, text, id)
+      } catch (e) {
+        db.remove(id)
+        throw e
+      }
+    },
     receive(m: Incoming) {
       if (alerts.delete(m.id)) return // echo of an alert sent by the bot itself
       // Conversations the bot doesn't serve aren't stored either.

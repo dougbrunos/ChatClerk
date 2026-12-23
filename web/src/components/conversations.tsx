@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { MessageList } from '@/components/message-list.tsx'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { api, type Conversation, type Message, type Settings, type State } from '@/lib/api.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
@@ -18,6 +20,7 @@ const isPaused = (c: Conversation) => c.paused_until > Date.now()
 export function Conversations({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
   const { t, media } = useText()
   const [chat, setChat] = useState<string>()
+  const [drafts, setDrafts] = useState<Record<string, string>>({}) // one per conversation, so switching never loses text
   const { conversations, settings, qr } = state
   const selected = conversations.find((c) => c.chat === chat)
 
@@ -53,7 +56,8 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
             ))}
           </ul>
           {selected
-            ? <Thread key={selected.chat} conversation={selected} refresh={refresh} />
+            ? <Thread key={selected.chat} conversation={selected} refresh={refresh}
+                draft={drafts[selected.chat] ?? ''} setDraft={(text) => setDrafts((all) => ({ ...all, [selected.chat]: text }))} />
             : <Card><CardContent className="text-muted-foreground">{t('Choose a conversation.')}</CardContent></Card>}
         </div>
       )}
@@ -61,10 +65,13 @@ export function Conversations({ state, refresh }: { state: State; refresh: () =>
   )
 }
 
-function Thread({ conversation: c, refresh }: { conversation: Conversation; refresh: () => Promise<void> }) {
+type ThreadProps = { conversation: Conversation; refresh: () => Promise<void>; draft: string; setDraft: (text: string) => void }
+
+function Thread({ conversation: c, refresh, draft, setDraft }: ThreadProps) {
   const { t } = useText()
   const attempt = useAttempt()
   const [messages, setMessages] = useState<Message[]>([])
+  const [sending, setSending] = useState(false)
   const paused = isPaused(c)
 
   useEffect(() => {
@@ -75,6 +82,19 @@ function Thread({ conversation: c, refresh }: { conversation: Conversation; refr
     })
     return () => { current = false }
   }, [c.chat, c.sent_at, c.last_text, c.paused_until])
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault()
+    const text = draft.trim()
+    if (!text || sending) return
+    setSending(true)
+    await attempt(async () => {
+      await api.send(c.chat, text)
+      setDraft('')
+    })
+    await refresh() // even a failed attempt takes over the conversation
+    setSending(false)
+  }
 
   return (
     <Card>
@@ -90,8 +110,21 @@ function Thread({ conversation: c, refresh }: { conversation: Conversation; refr
       <CardContent className="flex flex-col gap-3">
         {paused && c.reason && <p className="font-medium text-destructive">{t('Reason')}: {c.reason}</p>}
         <MessageList messages={messages} role="region" aria-label={t('Messages')} />
+        <form onSubmit={send} className="grid gap-2">
+          <Label htmlFor="reply">{t('Reply to the customer')}</Label>
+          <div className="flex items-end gap-2">
+            <Textarea id="reply" rows={1} maxLength={4000} readOnly={sending} className="max-h-40 min-h-8 py-1.5" value={draft} onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter sends and Shift+Enter breaks the line, as in WhatsApp Web. Touch keyboards have no Shift+Enter.
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return
+                e.preventDefault()
+                void send()
+              }} />
+            <Button type="submit" disabled={sending || !draft.trim()}>{sending ? t('Sending…') : t('Send')}</Button>
+          </div>
+        </form>
       </CardContent>
-      <CardFooter className="text-muted-foreground">{t('To reply, use WhatsApp on your phone. The bot stays quiet in that conversation for 12 hours.')}</CardFooter>
+      <CardFooter className="text-muted-foreground">{t('When you reply, here or from your phone, the bot stays quiet in this conversation for 12 hours.')}</CardFooter>
     </Card>
   )
 }
