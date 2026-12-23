@@ -99,13 +99,17 @@ test('reports usage since a moment, with tests apart from customers', async () =
 })
 
 test('validates settings', async () => {
-  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', language: 'pt', dailyLimit: 0, model: 'sonnet' })).status, 400)
+  assert.equal((await put('/api/settings', { mode: 'on', testNumbers: ['123'], teamNumber: '', contacts: [], language: 'pt', dailyLimit: 0, model: 'sonnet' })).status, 400)
   assert.equal(db.settings().mode, 'off')
-  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', language: 'en', dailyLimit: 2.5, model: 'haiku' })).status, 200)
+  assert.equal((await put('/api/settings', { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '', contacts: [], language: 'en', dailyLimit: 2.5, model: 'haiku' })).status, 200)
   assert.equal(db.settings().mode, 'test')
   assert.equal(db.settings().language, 'en')
   assert.equal((await put('/api/settings', { ...db.settings(), language: 'xx' })).status, 400)
   assert.equal((await put('/api/settings', { ...db.settings(), dailyLimit: -1 })).status, 400)
+  const contact = { name: 'Sales', number: '5549933334444', topics: 'quotes' }
+  const withContacts = async (...contacts: unknown[]) => (await put('/api/settings', { ...db.settings(), contacts })).status
+  assert.deepEqual([await withContacts({ ...contact, number: '1' }), await withContacts({ ...contact, topics: ' ' }), await withContacts(contact, { ...contact, name: 'sales' }), await withContacts(contact)], [400, 400, 400, 200])
+  assert.deepEqual(db.settings().contacts, [contact])
   const choose = async (model: string) => (await put('/api/settings', { ...db.settings(), model })).status
   delete process.env.GEMINI_API_KEY
   assert.deepEqual([await choose('gemini-3.8-flash'), await choose('--x'), await choose('opus')], [400, 400, 200])

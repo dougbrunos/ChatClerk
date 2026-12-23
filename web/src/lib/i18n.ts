@@ -146,9 +146,22 @@ const PT = {
   'Test numbers': 'Números de teste',
   'One per line, with country and area code. E.g. +55 (49) 99999-8888':
     'Um por linha, com DDI e DDD. Ex.: +55 (49) 99999-8888',
-  'Number that receives alerts': 'Número que recebe os avisos',
-  'Gets a message when someone needs assistance. The bot does not reply to this number, except in test mode if it is on the list.':
-    'Recebe uma mensagem quando alguém precisa de atendimento. O robô não responde a esse número, exceto no modo teste, se ele estiver na lista.',
+  'Contacts by subject': 'Contatos por assunto',
+  'Who the bot alerts when a customer needs a person.': 'Quem o robô avisa quando um cliente precisa de uma pessoa.',
+  'The bot picks the contact by what the customer needs. They reply from the dashboard or the connected phone.':
+    'O robô escolhe o contato pelo que o cliente precisa. A pessoa responde pelo painel ou pelo celular conectado.',
+  'Default number': 'Número padrão',
+  'Gets the alert when no contact fits, and general ones, such as the spending limit. Without it, those only show in the dashboard.':
+    'Recebe o aviso quando nenhum contato se encaixa e os gerais, como o do limite de gasto. Sem ele, esses avisos só aparecem no painel.',
+  'The bot does not reply to the numbers on this page, except in test mode if they are on the list.':
+    'O robô não responde aos números desta página, exceto no modo teste, se eles estiverem na lista.',
+  'Contact': 'Contato',
+  'Name or department': 'Nome ou setor',
+  'WhatsApp number': 'Número do WhatsApp',
+  'Subjects': 'Assuntos',
+  'E.g. quotes, prices and new orders': 'Ex.: orçamentos, preços e novos pedidos',
+  'Remove contact': 'Remover contato',
+  'Add contact': 'Adicionar contato',
   'AI that replies': 'IA que responde',
   'Applies from the next message, and to tests too.': 'Vale a partir da próxima mensagem, inclusive nos testes.',
   'To use Gemini, put GEMINI_API_KEY in the .env file and restart ChatClerk.':
@@ -174,6 +187,7 @@ const PT = {
   'Cannot reach ChatClerk. Is it running?': 'Sem contato com o ChatClerk. Ele está rodando?',
   'Connected': 'Conectado',
   'No conversations yet.': 'Nenhuma conversa ainda.',
+  'Would call': 'Chamaria',
   'Would call the team': 'Chamaria a equipe',
   'Something went wrong': 'Não deu certo',
   'Cancel': 'Cancelar',
@@ -199,6 +213,7 @@ const PT_SERVER: Record<string, string> = {
   'The file is too large': 'O arquivo é grande demais',
   'Use digits only, with country and area code. E.g. 5549999998888':
     'Use só dígitos, com DDI e DDD. Ex.: 5549999998888',
+  'Give each contact a different name': 'Dê um nome diferente a cada contato',
   'Invalid file name': 'Nome de arquivo inválido',
   'Invalid data': 'Dados inválidos',
   'Invalid JSON': 'JSON inválido',
@@ -222,7 +237,7 @@ const PT_SERVER: Record<string, string> = {
 
 export type Text = keyof typeof PT
 
-export const LanguageContext = createContext<Language>('pt')
+export const LanguageContext = createContext<Language>('en')
 
 export function useText() {
   const language = useContext(LanguageContext)

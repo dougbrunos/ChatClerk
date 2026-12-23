@@ -24,8 +24,11 @@ const Output = z.object({
   reason: z.string().describe('Reason for the handoff in a few words, for the team; empty when not handing off'),
   missing: z.string().describe("When the instructions and knowledge don't have what the customer asked: that, as a short, general, direct question ending in a question mark, without names, numbers or anything personal. Otherwise empty"),
 })
+const Routed = Output.extend({
+  contact: z.string().describe('When handing off: the exact name of the contact whose subjects fit the case. Empty when none clearly fits or when not handing off'),
+})
 // Claude Code validates with JSON Schema draft-07.
-const schema = z.toJSONSchema(Output, { target: 'draft-7' }) as Record<string, unknown>
+const schemaOf = (output: z.ZodType) => z.toJSONSchema(output, { target: 'draft-7' }) as Record<string, unknown>
 
 const RULES = `You are a company's virtual assistant on WhatsApp.
 
@@ -48,24 +51,30 @@ function readKnowledge(folder: string) {
 }
 
 /** `settings` is read on every call, so changes in the dashboard apply from the next message. */
-export function createResponder(dataDir: string, settings: () => Pick<Settings, 'model' | 'language'>, onCall: (call: Call) => void): Responder {
+export function createResponder(dataDir: string, settings: () => Pick<Settings, 'model' | 'language' | 'contacts'>, onCall: (call: Call) => void): Responder {
   const cwd = resolve(dataDir, 'empty')
   mkdirSync(cwd, { recursive: true })
 
   return async (history, chat) => {
-    const { model, language } = settings()
+    const { model, language, contacts } = settings()
     const abort = new AbortController()
     const timeout = setTimeout(() => abort.abort(), 90_000)
     try {
       const images: Image[] = []
       const conversation = history.map(({ author, text, image }) => ({ author, text, ...(image && { image: images.push(image) }) }))
       const reasonRule = `- Write the handoff reason and the missing question in ${language === 'en' ? 'English' : 'Brazilian Portuguese'}, whatever the customer's language.`
-      return Output.parse(await (isGemini(model) ? askGemini : askClaude)({
-        model, images, schema, cwd, abort,
-        system: `${RULES}\n${reasonRule}\n\n${readKnowledge(join(dataDir, 'knowledge'))}`,
+      // Without the numbers: the AI has no use for them, and what it doesn't know it can't reveal.
+      const team = contacts.length ? `\n\nTeam contacts for handoffs, as JSON. Internal: never list them to the customer.\n${JSON.stringify(contacts.map(({ name, topics }) => ({ name, topics })))}` : ''
+      const output = contacts.length ? Routed : Output
+      const answer: z.infer<typeof Output> & { contact?: string } = output.parse(await (isGemini(model) ? askGemini : askClaude)({
+        model, images, schema: schemaOf(output), cwd, abort,
+        system: `${RULES}\n${reasonRule}${team}\n\n${readKnowledge(join(dataDir, 'knowledge'))}`,
         prompt: `Conversation history as JSON, oldest to newest:\n${JSON.stringify(conversation)}\n\nReply to the customer's last message.`,
         spent: (usage) => onCall({ chat, model, ...usage }),
       }))
+      if (answer.contact === undefined) return answer
+      const chosen = answer.contact.trim().toLowerCase()
+      return { ...answer, contact: contacts.find((c) => c.name.toLowerCase() === chosen)?.name }
     } finally {
       clearTimeout(timeout)
     }

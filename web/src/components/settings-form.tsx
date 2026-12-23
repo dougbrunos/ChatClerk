@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { alertsOn, alertsSupported, setAlerts } from '@/lib/alerts.ts'
 import { api, isGemini, MODELS, type Settings, type State } from '@/lib/api.ts'
-import { formatPhone, placeOf } from '@/lib/phone.ts'
+import { digits, formatPhone, placeOf } from '@/lib/phone.ts'
 import { useText, type Text } from '@/lib/i18n.ts'
 import { useAttempt } from '@/lib/use-attempt.ts'
 
@@ -18,7 +18,6 @@ const MODES: [Settings['mode'], Text, Text][] = [
   ['test', 'Testing', 'Replies only to the test numbers'],
   ['on', 'On', 'Replies to all individual conversations'],
 ]
-const digits = (s: string) => s.replace(/\D/g, '')
 
 export function SettingsForm({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
   const { t, locale } = useText()
@@ -27,7 +26,6 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
   const [mode, setMode] = useState(state.settings.mode)
   const [model, setModel] = useState(state.settings.model)
   const [testNumbers, setTestNumbers] = useState(state.settings.testNumbers.map(formatPhone).join('\n'))
-  const [teamNumber, setTeamNumber] = useState(formatPhone(state.settings.teamNumber))
 
   const [dailyLimit, setDailyLimit] = useState(String(state.settings.dailyLimit || ''))
   const [alerts, setAlertsOn] = useState(alertsOn)
@@ -39,7 +37,7 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
         title: 'Turn the bot on for everyone?', description: 'It will reply to all individual conversations on this number.', action: 'Turn on',
       })) return
       await api.saveSettings({
-        mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), teamNumber: digits(teamNumber), language: state.settings.language, dailyLimit: Number(dailyLimit), model,
+        ...state.settings, mode, testNumbers: testNumbers.split(/[\n,;]/).map(digits).filter(Boolean), dailyLimit: Number(dailyLimit), model,
       })
       toast.success(t('Settings saved.'))
       await refresh()
@@ -88,9 +86,6 @@ export function SettingsForm({ state, refresh }: { state: State; refresh: () => 
             </Row>
             <Row title={<Label htmlFor="testNumbers">{t('Test numbers')}</Label>} hint={t('One per line, with country and area code. E.g. +55 (49) 99999-8888')} hintId="testNumbersHint">
               <Textarea id="testNumbers" inputMode="tel" rows={3} aria-describedby="testNumbersHint" value={testNumbers} onChange={(e) => setTestNumbers(e.target.value)} />
-            </Row>
-            <Row title={<Label htmlFor="teamNumber">{t('Number that receives alerts')}</Label>} hint={t('Gets a message when someone needs assistance. The bot does not reply to this number, except in test mode if it is on the list.')} hintId="teamNumberHint">
-              <Input id="teamNumber" inputMode="tel" className="h-9" aria-describedby="teamNumberHint" value={teamNumber} onChange={(e) => setTeamNumber(e.target.value)} />
             </Row>
             <Row title={<Label htmlFor="dailyLimit">{t('Daily spending limit, in US dollars')}</Label>} hint={t('Adds up the last 24 hours, including tests. Once reached, the bot calls the team instead of replying. Leave empty for no limit.')} hintId="dailyLimitHint">
               <Input id="dailyLimit" type="number" inputMode="decimal" min={0} max={100000} step="any" className="h-9" aria-describedby="dailyLimitHint" value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />

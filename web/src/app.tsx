@@ -1,4 +1,4 @@
-import { ActivityIcon, BookOpenIcon, FlaskConicalIcon, MessagesSquareIcon, SettingsIcon } from 'lucide-react'
+import { ActivityIcon, BookOpenIcon, FlaskConicalIcon, MessagesSquareIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import logo from '@/assets/logo-dark.svg'
 import { ConfirmProvider } from '@/components/confirm.tsx'
@@ -6,6 +6,7 @@ import { Conversations } from '@/components/conversations.tsx'
 import { Knowledge } from '@/components/knowledge.tsx'
 import { Rehearsal } from '@/components/rehearsal.tsx'
 import { SettingsForm } from '@/components/settings-form.tsx'
+import { Team } from '@/components/team.tsx'
 import { Usage } from '@/components/usage.tsx'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toaster } from '@/components/ui/sonner'
@@ -18,7 +19,7 @@ import { cn } from '@/lib/utils'
 
 const TABS = [
   ['conversations', 'Conversations', MessagesSquareIcon], ['test', 'Test', FlaskConicalIcon], ['knowledge', 'Knowledge', BookOpenIcon],
-  ['usage', 'Usage', ActivityIcon], ['settings', 'Settings', SettingsIcon],
+  ['team', 'Team', UsersIcon], ['usage', 'Usage', ActivityIcon], ['settings', 'Settings', SettingsIcon],
 ] as const
 const tabInUrl = () => TABS.find(([id]) => id === location.hash.slice(1))?.[0] ?? 'conversations'
 const CONNECTION: Record<State['connection'], Text> = {
@@ -51,8 +52,12 @@ export function App() {
     return () => clearInterval(timer)
   }, [refresh])
 
-  const language = state?.settings.language ?? 'pt'
-  useEffect(() => { document.documentElement.lang = language === 'pt' ? 'pt-BR' : 'en' }, [language])
+  // The server keeps the choice; this copy only avoids a flash of English until it answers.
+  const language = state?.settings.language ?? (localStorage.getItem('language') === 'pt' ? 'pt' : 'en')
+  useEffect(() => {
+    localStorage.setItem('language', language)
+    document.documentElement.lang = language === 'pt' ? 'pt-BR' : 'en'
+  }, [language])
 
   return (
     <LanguageContext value={language}>
@@ -92,7 +97,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
       <nav aria-label={t('Sections')} className="flex [grid-area:nav] lg:flex-col lg:gap-1">
         {TABS.map(([id, label, Icon]) => (
           <a key={id} href={`#${id}`} aria-current={tab === id ? 'page' : undefined}
-            className="relative flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg py-2 text-[0.6875rem] font-medium text-white/65 outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset aria-[current]:text-white lg:flex-none lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-sm lg:aria-[current]:bg-white/12 aria-[current]:[&_svg]:text-[#7f92ff]">
+            className="relative flex min-w-0 flex-auto flex-col items-center gap-1 rounded-lg py-2 text-[0.6875rem] font-medium text-white/65 outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset aria-[current]:text-white lg:flex-none lg:flex-row lg:gap-3 lg:px-3 lg:py-2.5 lg:text-sm lg:aria-[current]:bg-white/12 aria-[current]:[&_svg]:text-[#7f92ff]">
             <Icon aria-hidden className="size-5 shrink-0 lg:size-4.5" />
             {t(label)}
             {id === 'conversations' && waiting.length > 0 && (
@@ -122,8 +127,8 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
         })}>
           <SelectTrigger aria-label={t('Language')} className="border-white/20 bg-transparent text-white focus-visible:border-white focus-visible:ring-white/40 lg:w-full dark:bg-transparent [&_svg]:text-white/65!"><SelectValue /></SelectTrigger>
           <SelectContent position="popper" align="end">
-            <SelectItem value="pt" lang="pt-BR">Português</SelectItem>
             <SelectItem value="en" lang="en">English</SelectItem>
+            <SelectItem value="pt" lang="pt-BR">Português</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -135,6 +140,7 @@ function Dashboard({ state, offline, refresh }: { state?: State; offline: boolea
             {id === 'conversations' && <Conversations state={state} refresh={refresh} />}
             {id === 'test' && <Rehearsal />}
             {id === 'knowledge' && <Knowledge active={tab === 'knowledge'} />}
+            {id === 'team' && <Team state={state} refresh={refresh} />}
             {id === 'usage' && <Usage active={tab === 'usage'} version={Math.max(0, ...state.conversations.map((c) => c.sent_at))} />}
             {id === 'settings' && <SettingsForm state={state} refresh={refresh} />}
           </div>

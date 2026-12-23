@@ -1,10 +1,10 @@
 import type { Attachment } from './attachment.ts'
 import type { Reply } from '../../../src/assistant.ts'
-import type { Database, Gap, Message, Settings } from '../../../src/database.ts'
+import type { Contact, Database, Gap, Message, Settings } from '../../../src/database.ts'
 import type { State as WhatsAppState } from '../../../src/whatsapp.ts'
 
 export { MODELS, isGemini } from '../../../src/models.ts'
-export type { Gap, Message, Settings }
+export type { Contact, Gap, Message, Settings }
 export type Conversation = ReturnType<Database['list']>[number]
 export const isPaused = (c: Conversation) => c.paused_until > Date.now()
 /** Until someone replies or returns it to the bot, even if the pause has ended. */

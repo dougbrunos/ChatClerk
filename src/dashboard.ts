@@ -27,6 +27,8 @@ const SettingsBody = z.object({
   mode: z.enum(['off', 'test', 'on']),
   testNumbers: z.array(phone).max(50),
   teamNumber: z.union([phone, z.literal('')]),
+  contacts: z.array(z.object({ name: z.string().trim().min(1).max(60), number: phone, topics: z.string().trim().min(1).max(300) })).max(20)
+    .refine((all) => new Set(all.map((c) => c.name.toLowerCase())).size === all.length, 'Give each contact a different name'),
   language: z.enum(['pt', 'en']),
   dailyLimit: z.number().min(0).max(100_000),
 })

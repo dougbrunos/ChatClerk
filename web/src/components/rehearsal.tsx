@@ -13,7 +13,7 @@ export function Rehearsal() {
   const { t } = useText()
   const attempt = useAttempt()
   const [messages, setMessages] = useState<RehearsalMessage[]>([])
-  const [handoff, setHandoff] = useState<string>()
+  const [handoff, setHandoff] = useState<{ reason: string; contact?: string }>()
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const round = useRef(0) // "Start over" makes a reply still on its way irrelevant
@@ -28,7 +28,7 @@ export function Rehearsal() {
         const r = await api.simulate(history.slice(-30))
         if (current !== round.current) return
         if (r.reply) setMessages([...history, { author: 'bot', text: r.reply }])
-        if (r.handoff) setHandoff(r.reason)
+        if (r.handoff) setHandoff(r)
       } catch (error) {
         if (current === round.current) { setMessages(messages); setQuestion(text) }
         throw error
@@ -51,7 +51,7 @@ export function Rehearsal() {
           </div>
         ) : handoff !== undefined && (
           <p className="mt-3 flex gap-2 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-destructive">
-            <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" /><span><strong className="font-semibold">{t('Would call the team')}:</strong> {handoff}</span>
+            <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" /><span><strong className="font-semibold">{handoff.contact ? `${t('Would call')} ${handoff.contact}` : t('Would call the team')}:</strong> {handoff.reason}</span>
           </p>
         )} />
       <Composer label={t('Customer message')} value={question} onChange={setQuestion} onSend={send} busy={busy}

@@ -11,7 +11,7 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 
 - Conecta por QR Code, como o WhatsApp Web.
 - Responde só com base no que você escreve no painel.
-- Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
+- Avisa a equipe quando falta informação ou o cliente pede uma pessoa, escolhendo quem avisar pelo assunto.
 - Cala-se quando alguém da equipe responde, pelo painel ou pelo celular.
 - Lista as perguntas que não soube responder, para você adicionar ao Conhecimento.
 - Entende imagens e, com um serviço de transcrição, áudios.
@@ -24,7 +24,7 @@ Atendente de WhatsApp open source que roda na sua máquina, responde com o Claud
 > **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta, Anthropic ou Google.
 
 > [!NOTE]
-> O painel tem português e inglês: escolha no seletor do topo. Os avisos à equipe seguem essa escolha. O robô sempre responde no idioma do cliente.
+> O painel começa em inglês. Escolha **Português** no seletor de idioma: a escolha fica salva, e os avisos à equipe a seguem. O robô sempre responde no idioma do cliente.
 
 ## Instalar
 
@@ -58,7 +58,8 @@ Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no termin
 2. Em **Testar**, converse com ele sem usar o WhatsApp.
 3. Leia o QR Code no celular.
 4. Em **Ajustes**, comece no modo **Em teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
-5. Ainda em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
+5. Em **Equipe**, cadastre os contatos que recebem avisos e os assuntos de cada um. Nomes e assuntos vão para a IA; os números, não.
+6. Em **Ajustes**, ative os avisos neste navegador e, se quiser, defina um limite diário de gasto.
 
 Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
 
@@ -79,10 +80,6 @@ TRANSCRIPTION_LANGUAGE=pt                    # sem isto, detecta o idioma, na me
 ```
 
 A primeira execução baixa cerca de 1,5 GB e ocupa 4 GB de disco. Em um notebook, conte com mais ou menos metade da duração do áudio em processamento. Serviços pagos no formato da OpenAI também servem, com `TRANSCRIPTION_KEY`; eles recebem o áudio, e o custo não aparece em **Consumo** nem conta no limite diário.
-
-## Atualizar da versão 0.1.0
-
-Os nomes de arquivos, variáveis e banco agora são em inglês. Na primeira execução, o ChatClerk renomeia `dados/` para `data/` e converte o banco; os nomes antigos no `.env` continuam valendo. Antes, pare a versão antiga e faça uma cópia de `dados/`: a 0.1.0 não abre os dados convertidos. Se você montou seu próprio Docker, monte o volume em `/app/data`.
 
 ## Escolher a IA
 

@@ -6,8 +6,10 @@ export type Message = { id: string; chat: string; author: Author; text: string; 
 type Conversation = { chat: string; jid: string; name: string; paused_until: number; reason: string }
 type Mode = 'off' | 'test' | 'on'
 export type Language = 'pt' | 'en'
-/** `dailyLimit` is in US dollars; 0 means no limit. */
-export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; language: Language; dailyLimit: number; model: string }
+/** Someone on the team, and the subjects they handle in the owner's words. */
+export type Contact = { name: string; number: string; topics: string }
+/** `teamNumber` gets the alerts that suit none of the `contacts`. `dailyLimit` is in US dollars; 0 means no limit. */
+export type Settings = { mode: Mode; testNumbers: string[]; teamNumber: string; contacts: Contact[]; language: Language; dailyLimit: number; model: string }
 
 /** One call to the AI. Tests from the dashboard have no chat. The cost is an estimate, in US dollars. */
 export type Call = { chat?: string; model: string; cost: number; input: number; output: number }
@@ -15,7 +17,7 @@ export type Call = { chat?: string; model: string; cost: number; input: number; 
 export type Gap = { id: number; question: string; times: number; asked_at: number }
 type UsageTotal = { calls: number; cost: number; input: number; output: number }
 
-const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', language: 'pt', dailyLimit: 0, model: 'sonnet' }
+const DEFAULTS: Settings = { mode: 'off', testNumbers: [], teamNumber: '', contacts: [], language: 'en', dailyLimit: 0, model: 'sonnet' }
 
 /** Databases created by 0.1.0 used Portuguese names. All or nothing: a failure leaves the old database intact. */
 function migrateFromPortuguese(db: DatabaseSync) {

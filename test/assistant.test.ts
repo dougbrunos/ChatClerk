@@ -9,21 +9,21 @@ const TEAM = '5549911112222'
 
 function scenario(settings: Partial<Settings> = {}, think: () => Promise<Reply> | Reply = () => ok('Hello!'), transcribe?: () => Promise<string>) {
   const db = openDatabase(':memory:')
-  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, language: 'pt', dailyLimit: 0, model: 'sonnet', ...settings })
-  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
+  db.saveSettings({ mode: 'on', testNumbers: [], teamNumber: TEAM, contacts: [], language: 'pt', dailyLimit: 0, model: 'sonnet', ...settings })
+  const sent: string[] = [], alerts: string[] = [], alertIds: string[] = [], alerted: string[] = [], seen: string[][] = [], images: (string | undefined)[] = [], chats: (string | undefined)[] = []
   let n = 0
-  const failure = { send: false }
+  const failure = { send: false, notify: '' }
   const files = new Map<string, Buffer>()
   const store = { save: (id: string, data: Buffer) => void files.set(id, data), read: (id: string) => files.get(id), remove: (id: string) => void files.delete(id) }
   const assistant = createAssistant(db, async (h, chat) => { seen.push(h.map((m) => m.text)); images.push(...h.map((m) => m.image?.data)); chats.push(chat); return think() }, {
     newId: () => `bot-${++n}`,
     async send(_jid, text) { if (failure.send) throw new Error('disconnected'); sent.push(text) },
     async typing() {},
-    async notify(_number, text, id) { alerts.push(text); alertIds.push(id) },
+    async notify(number, text, id) { if (failure.notify === number) throw new Error('not on WhatsApp'); alerted.push(number); alerts.push(text); alertIds.push(id) },
   }, store, { waitMs: 10, transcribe })
   const receive = (text: string, extra: Partial<Incoming> = {}) => assistant.receive({
     id: `m-${++n}`, chat: CUSTOMER, jid: `${CUSTOMER}@s.whatsapp.net`, name: 'Ana', author: 'customer', text, sent_at: Date.now(), ...extra })
-  return { files, db, assistant, sent, alerts, alertIds, seen, images, chats, failure, receive }
+  return { alerted, files, db, assistant, sent, alerts, alertIds, seen, images, chats, failure, receive }
 }
 const ok = (reply: string): Reply => ({ reply, handoff: false, reason: '' })
 
@@ -37,7 +37,7 @@ test('groups consecutive messages into one reply', async () => {
 })
 
 test('off, not on the test list or team number: neither replies nor stores', async () => {
-  for (const a of [{ mode: 'off' }, { mode: 'test', testNumbers: ['5511900000000'] }, { teamNumber: CUSTOMER }] as const) {
+  for (const a of [{ mode: 'off' }, { mode: 'test', testNumbers: ['5511900000000'] }, { teamNumber: CUSTOMER }, { contacts: [{ name: 'Bia', number: CUSTOMER, topics: 'x' }] }] as const) {
     const c = scenario(a as Partial<Settings>)
     c.receive('hi')
     await sleep(40)
@@ -118,6 +118,20 @@ test('a handoff alerts the team and pauses; so does a Claude failure', async () 
     console.error = original
     assert.equal(c.alerts.length, 1)
     assert.equal(c.seen.length, 1)
+  }
+})
+
+test('alerts whoever handles the subject, or the team number when there is no one or it fails', async () => {
+  const SALES = '5549933334444'
+  const contacts = [{ name: 'Sales', number: SALES, topics: 'quotes' }]
+  for (const [contact, broken, expected] of [['Sales', '', [SALES]], ['Sales', SALES, [TEAM]], [undefined, '', [TEAM]], ['Removed', '', [TEAM]]] as const) {
+    const c = scenario({ contacts }, () => ({ reply: 'I will call someone.', handoff: true, reason: 'quote', contact }))
+    c.failure.notify = broken
+    const original = console.error; console.error = () => {}
+    c.receive('I want a quote')
+    await sleep(40)
+    console.error = original
+    assert.deepEqual(c.alerted, expected)
   }
 })
 

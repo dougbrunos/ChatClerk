@@ -11,7 +11,7 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 
 - Connects by QR code, like WhatsApp Web.
 - Answers only from what you write in the dashboard.
-- Notifies your team when information is missing or the customer asks for a person.
+- Notifies your team when information is missing or the customer asks for a person, choosing who to alert by subject.
 - Goes quiet when someone on your team replies, from the dashboard or the phone.
 - Lists the questions it couldn't answer, so you can add them to Knowledge.
 - Understands images and, with a transcription service, voice messages.
@@ -24,7 +24,7 @@ Open-source WhatsApp assistant that runs on your own machine, answers with Claud
 > **ChatClerk does not use the official API.** This violates WhatsApp's terms, and the number may be banned. Use a separate number, never your company's main one, and don't send bulk messages. Not affiliated with WhatsApp, Meta, Anthropic or Google.
 
 > [!NOTE]
-> The dashboard starts in Portuguese. Pick **English** in the selector at the top; alerts to your team follow that choice. The assistant always replies in the customer's language.
+> The dashboard starts in English and also speaks Portuguese. Your choice in the language selector is saved, and alerts to your team follow it. The assistant always replies in the customer's language.
 
 ## Install
 
@@ -58,7 +58,8 @@ Open <http://localhost:3333> with any username and the password shown in the ter
 2. In **Test**, chat with it without using WhatsApp.
 3. Scan the QR code with your phone.
 4. In **Settings**, start in **Testing** mode with only your own number. Turn it on for everyone once you're happy with it.
-5. Still in **Settings**, turn on alerts in this browser and, if you like, set a daily spending limit.
+5. In **Team**, add the contacts to alert and the subjects each one handles. Names and subjects go to the AI; numbers don't.
+6. In **Settings**, turn on alerts in this browser and, if you like, set a daily spending limit.
 
 If the number uses WhatsApp Business, turn off its automatic greeting and away messages: ChatClerk mistakes them for replies from your team and goes quiet.
 
@@ -79,10 +80,6 @@ TRANSCRIPTION_LANGUAGE=en                    # leave out to detect the language,
 ```
 
 The first start downloads about 1.5 GB and takes up 4 GB of disk. Expect roughly half the length of the audio in processing time on a laptop. Paid services in OpenAI's format also work, with `TRANSCRIPTION_KEY`; they receive the audio, and their cost doesn't show in **Usage** or count toward the daily limit.
-
-## Upgrading from 0.1.0
-
-File, variable and database names are now in English. On first start ChatClerk renames `dados/` to `data/` and converts the database; the old `.env` names still work. Stop the old version and back up `dados/` first: 0.1.0 can't open the converted data. If you wrote your own Docker setup, mount the volume at `/app/data`.
 
 ## Choosing the AI
 

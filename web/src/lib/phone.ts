@@ -11,6 +11,8 @@ const STATES: [string, number[]][] = [
 ]
 const stateOf = (ddd: string) => STATES.find(([, codes]) => codes.includes(Number(ddd)))?.[0]
 
+export const digits = (s: string) => s.replace(/\D/g, '')
+
 /** Brazilian parts of a number. WhatsApp often drops the ninth digit of mobiles, so it is put back. */
 function brazilian(number: string) {
   const [, ddd, local] = number.match(/^55(\d{2})(\d{8,9})$/) ?? []

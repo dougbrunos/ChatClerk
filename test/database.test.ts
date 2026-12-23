@@ -26,8 +26,19 @@ test('migrates a 0.1.0 database, in Portuguese, without losing anything', () => 
   const db = openDatabase(file) // opening again must not migrate twice
   assert.deepEqual({ ...db.conversation('55') }, { chat: '55', jid: 'j', name: 'Ana', paused_until: 99, reason: 'orçamento' })
   assert.deepEqual(db.history('55').map((m) => [m.author, m.text, m.sent_at]), [['customer', 'oi', 1], ['bot', 'olá', 2], ['team', 'Bia', 3]])
-  assert.deepEqual(db.settings(), { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '5549911112222', language: 'pt', dailyLimit: 0, model: 'sonnet' })
+  assert.deepEqual(db.settings(), { mode: 'test', testNumbers: ['5549999998888'], teamNumber: '5549911112222', contacts: [], language: 'pt', dailyLimit: 0, model: 'sonnet' })
   assert.equal(db.save({ id: '4', chat: '55', author: 'bot', text: 'x', sent_at: 4 }), true)
+  db.close()
+})
+
+test('starts in English and keeps the chosen language', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chatclerk-')), 'new.db')
+  let db = openDatabase(file)
+  assert.equal(db.settings().language, 'en')
+  db.saveSettings({ ...db.settings(), language: 'pt' })
+  db.close()
+  db = openDatabase(file)
+  assert.equal(db.settings().language, 'pt')
   db.close()
 })
 

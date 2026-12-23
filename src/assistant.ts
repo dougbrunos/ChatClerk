@@ -2,8 +2,8 @@ import type { Author, Database, Message } from './database.ts'
 import { VOICE, type MediaStore } from './media.ts'
 import type { Transcriber } from './transcribe.ts'
 
-/** `missing` is the question the knowledge doesn't answer, if that was the problem. */
-export type Reply = { reply: string; handoff: boolean; reason: string; missing?: string }
+/** `missing` is the question the knowledge doesn't answer, if that was the problem. `contact` is the name of who should take over. */
+export type Reply = { reply: string; handoff: boolean; reason: string; missing?: string; contact?: string }
 export type Image = { mime: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string }
 type Turn = Pick<Message, 'author' | 'text'> & { image?: Image }
 /** Without a chat, it is a test from the dashboard. */
@@ -74,7 +74,7 @@ export function createAssistant(
     const s = db.settings()
     // In test mode the list wins, even if it includes the alert number: solo testers use the same one for both.
     if (s.mode === 'test') return s.testNumbers.some((n) => normalize(n) === normalize(chat))
-    if (s.teamNumber && normalize(s.teamNumber) === normalize(chat)) return false
+    if ([s.teamNumber, ...s.contacts.map((c) => c.number)].some((n) => n && normalize(n) === normalize(chat))) return false
     return s.mode === 'on'
   }
 
@@ -98,20 +98,27 @@ export function createAssistant(
     }, waitMs))
   }
 
-  async function handOff(chat: string, reason: string) {
+  async function handOff(chat: string, reason: string, contact?: string) {
     const conversation = db.conversation(chat)
     if (!conversation) return // erased in the meantime
     db.pause(chat, Date.now() + pauseHours * HOUR, reason)
-    await alertTeam(texts().alert(`${conversation.name || texts().customer} (${chat})`, reason))
+    await alertTeam(texts().alert(`${conversation.name || texts().customer} (${chat})`, reason), contact)
   }
 
-  async function alertTeam(text: string) {
-    const { teamNumber } = db.settings()
-    if (!teamNumber) return
-    const id = channel.newId()
-    alerts.add(id)
-    await channel.notify(teamNumber, text, id)
-      .catch((e) => console.error('Could not alert the team:', e))
+  /** Alerts the contact with this name; without one, or if that fails, the team number. */
+  async function alertTeam(text: string, contact?: string) {
+    const { teamNumber, contacts } = db.settings()
+    const number = contacts.find((c) => c.name === contact)?.number
+    for (const to of new Set([number, teamNumber])) {
+      if (!to) continue
+      const id = channel.newId()
+      alerts.add(id)
+      try {
+        return await channel.notify(to, text, id)
+      } catch (e) {
+        console.error('Could not alert the team:', e)
+      }
+    }
   }
 
   /** The customer wrote while ChatClerk was off: too late for the bot, so the team must know. One alert for all of them. */
@@ -201,7 +208,7 @@ export function createAssistant(
           throw e
         }
       }
-      if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer)
+      if (r.handoff || !text) await handOff(chat, r.reason || texts().noAnswer, r.contact)
       // The bot has now read and answered what was missed. Other reasons wait for a person.
       else if ([TEXTS.pt.missed, TEXTS.en.missed].includes(db.conversation(chat)!.reason)) db.pause(chat, 0, '')
     } catch (e) {
