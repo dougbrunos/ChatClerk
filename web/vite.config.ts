@@ -8,5 +8,5 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The server's CSP blocks data: scripts and fonts, so nothing gets inlined.
   build: { outDir: '../dist', emptyOutDir: true, assetsInlineLimit: 0 },
-  server: { proxy: { '/api': 'http://127.0.0.1:3333' } },
+  server: { proxy: { '/api': `http://127.0.0.1:${process.env.PORT || 3333}` } },
 })

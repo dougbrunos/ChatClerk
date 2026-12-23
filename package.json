@@ -13,7 +13,8 @@
   },
   "scripts": {
     "build": "vite build web",
-    "dev": "vite web",
+    "predev": "npm run build",
+    "dev": "node --env-file-if-exists=.env scripts/dev.ts",
     "prestart": "npm run build",
     "start": "node --env-file-if-exists=.env src/index.ts",
     "pretest": "npm run build",

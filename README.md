@@ -83,7 +83,7 @@ npm test
 npm run check
 ```
 
-With ChatClerk running, `npm run dev` serves the dashboard with live reload. Add shadcn/ui components with `npx shadcn@latest add <name> -c web`.
+`npm run dev` replaces `npm start` while you code: open <http://localhost:5173>. The dashboard updates in place and the server restarts on its own, reconnecting to WhatsApp each time. Add shadcn/ui components with `npx shadcn@latest add <name> -c web`.
 
 | File | Role |
 |---|---|

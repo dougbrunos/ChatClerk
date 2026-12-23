@@ -83,7 +83,7 @@ npm test
 npm run check
 ```
 
-Com o ChatClerk rodando, `npm run dev` abre o painel com recarga automática. Para adicionar componentes do shadcn/ui, use `npx shadcn@latest add <nome> -c web`.
+Para programar, use `npm run dev` no lugar do `npm start` e abra <http://localhost:5173>. O painel se atualiza na hora e o servidor reinicia sozinho, reconectando ao WhatsApp a cada vez. Para adicionar componentes do shadcn/ui, use `npx shadcn@latest add <nome> -c web`.
 
 | Arquivo | Papel |
 |---|---|
