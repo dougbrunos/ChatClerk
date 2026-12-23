@@ -1,0 +1,89 @@
+# ChatClerk
+
+[English](README.md) · **Português (Brasil)**
+
+Atendente de WhatsApp open source que roda na sua máquina, responde com o Claude e chama uma pessoa quando não sabe.
+
+- Conecta por QR Code, como o WhatsApp Web.
+- Responde só com base nos arquivos Markdown que você escreve.
+- Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
+- Cala-se quando alguém da equipe responde pelo celular.
+- Começa desligado e tem modo de teste para números escolhidos.
+
+> [!WARNING]
+> **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta ou Anthropic.
+
+## Instalar
+
+```sh
+git clone https://github.com/dougbrunos/ChatClerk.git
+cd ChatClerk
+```
+
+### Com Docker
+
+```sh
+docker compose up -d --build
+docker compose exec chatclerk claude auth login   # só se não usar chave de API
+docker compose exec chatclerk cat dados/senha.txt
+```
+
+### Sem Docker (Node 24 ou mais novo)
+
+```sh
+npm ci
+npm start
+```
+
+Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no terminal (também em `dados/senha.txt`).
+
+## Primeiros passos
+
+1. Em **Conhecimento**, descreva a empresa e o que o robô pode responder.
+2. Em **Testar**, converse com ele sem usar o WhatsApp.
+3. Leia o QR Code no celular.
+4. Em **Ajustes**, comece no modo **Teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
+
+Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
+
+## Conta do Claude
+
+| | Quando usar |
+|---|---|
+| **Chave de API** (`ANTHROPIC_API_KEY` no `.env`) | Atendimento de clientes em produção |
+| **Assinatura** (login do Claude Code) | Testes e uso próprio |
+
+Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) preveem uso individual das assinaturas e pedem chave de API para produtos e serviços. Atender clientes com a assinatura é, no mínimo, zona cinzenta, e a decisão é de quem instala. O login é feito pelo próprio Claude Code; o ChatClerk não lê nem guarda essa credencial.
+
+## Quando o robô não responde
+
+- Está desligado, ou o número não está na lista de teste.
+- A conversa está com a equipe. A pausa dura 12 horas, e **Devolver ao robô** a encerra antes.
+- A mensagem chegou há mais de 10 minutos, com o ChatClerk fora do ar.
+- Já respondeu 20 vezes em uma hora na mesma conversa. Isso evita conversa infinita entre robôs.
+- É grupo, status ou canal.
+
+## Dados e privacidade
+
+Tudo fica em `dados/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las. Considere isso na sua política de privacidade (LGPD).
+
+O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
+
+## Desenvolver
+
+```sh
+npm test
+npm run check
+```
+
+| Arquivo | Papel |
+|---|---|
+| `src/atendente.ts` | Regras: quando responder, calar e transferir |
+| `src/claude.ts` | Prompt e chamada ao Claude |
+| `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
+| `src/painel.ts`, `public/index.html` | Painel |
+| `src/banco.ts` | SQLite |
+
+## Licença
+
+[AGPL-3.0](LICENSE). Quem oferecer uma versão modificada como serviço precisa publicar o código.

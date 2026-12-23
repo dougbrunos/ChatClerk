@@ -1,82 +1,92 @@
 # ChatClerk
 
-Atendente de WhatsApp open source que roda na sua máquina, responde com o Claude e chama uma pessoa quando não sabe.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-- Conecta por QR Code, como o WhatsApp Web.
-- Responde só com base nos arquivos Markdown que você escreve.
-- Avisa a equipe quando falta informação ou o cliente pede uma pessoa.
-- Cala-se quando alguém da equipe responde pelo celular.
-- Começa desligado e tem modo de teste para números escolhidos.
+Open-source WhatsApp assistant that runs on your own machine, answers with Claude and calls a human when it doesn't know.
+
+- Connects by QR code, like WhatsApp Web.
+- Answers only from the Markdown files you write.
+- Notifies your team when information is missing or the customer asks for a person.
+- Goes quiet when someone on your team replies from the phone.
+- Starts turned off, with a test mode for chosen numbers.
 
 > [!WARNING]
-> **O ChatClerk não usa a API oficial.** Isso viola os termos do WhatsApp, e o número pode ser banido. Use um número separado, nunca o principal da empresa, e não faça disparos. Projeto sem vínculo com WhatsApp, Meta ou Anthropic.
+> **ChatClerk does not use the official API.** This violates WhatsApp's terms, and the number may be banned. Use a separate number, never your company's main one, and don't send bulk messages. Not affiliated with WhatsApp, Meta or Anthropic.
 
-## Instalar
+> [!NOTE]
+> The dashboard is currently in Brazilian Portuguese only. The assistant replies in the customer's language.
 
-### Com Docker
+## Install
+
+```sh
+git clone https://github.com/dougbrunos/ChatClerk.git
+cd ChatClerk
+```
+
+### With Docker
 
 ```sh
 docker compose up -d --build
-docker compose exec chatclerk claude auth login   # só se não usar chave de API
+docker compose exec chatclerk claude auth login   # only if you don't use an API key
 docker compose exec chatclerk cat dados/senha.txt
 ```
 
-### Sem Docker (Node 24 ou mais novo)
+### Without Docker (Node 24 or newer)
 
 ```sh
 npm ci
 npm start
 ```
 
-Abra <http://localhost:3333>, com qualquer usuário e a senha mostrada no terminal (também em `dados/senha.txt`).
+Open <http://localhost:3333> with any username and the password shown in the terminal (also in `dados/senha.txt`).
 
-## Primeiros passos
+## Getting started
 
-1. Em **Conhecimento**, descreva a empresa e o que o robô pode responder.
-2. Em **Testar**, converse com ele sem usar o WhatsApp.
-3. Leia o QR Code no celular.
-4. Em **Ajustes**, comece no modo **Teste**, só com o seu número. Ligue para todos quando estiver satisfeito.
+1. In **Conhecimento** (Knowledge), describe your company and what the bot may answer.
+2. In **Testar** (Test), chat with it without using WhatsApp.
+3. Scan the QR code with your phone.
+4. In **Ajustes** (Settings), start in **Teste** (Test) mode with only your own number. Turn it on for everyone once you're happy with it.
 
-Se o número usa o WhatsApp Business, desative nele as mensagens automáticas de saudação e ausência: o ChatClerk as confunde com respostas da equipe e se cala.
+If the number uses WhatsApp Business, turn off its automatic greeting and away messages: ChatClerk mistakes them for replies from your team and goes quiet.
 
-## Conta do Claude
+## Claude account
 
-| | Quando usar |
+| | When to use |
 |---|---|
-| **Chave de API** (`ANTHROPIC_API_KEY` no `.env`) | Atendimento de clientes em produção |
-| **Assinatura** (login do Claude Code) | Testes e uso próprio |
+| **API key** (`ANTHROPIC_API_KEY` in `.env`) | Serving customers in production |
+| **Subscription** (Claude Code login) | Testing and personal use |
 
-Os [termos da Anthropic](https://code.claude.com/docs/en/legal-and-compliance) preveem uso individual das assinaturas e pedem chave de API para produtos e serviços. Atender clientes com a assinatura é, no mínimo, zona cinzenta, e a decisão é de quem instala. O login é feito pelo próprio Claude Code; o ChatClerk não lê nem guarda essa credencial.
+[Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) expect individual use of subscriptions and ask for an API key for products and services. Serving customers with a subscription is a gray area at best, and that decision is up to whoever installs it. Claude Code itself handles the login; ChatClerk never reads or stores that credential.
 
-## Quando o robô não responde
+## When the bot doesn't reply
 
-- Está desligado, ou o número não está na lista de teste.
-- A conversa está com a equipe. A pausa dura 12 horas, e **Devolver ao robô** a encerra antes.
-- A mensagem chegou há mais de 10 minutos, com o ChatClerk fora do ar.
-- Já respondeu 20 vezes em uma hora na mesma conversa. Isso evita conversa infinita entre robôs.
-- É grupo, status ou canal.
+- It is turned off, or the number isn't on the test list.
+- Your team has the conversation. The pause lasts 12 hours, and **Devolver ao robô** (Return to bot) ends it early.
+- The message arrived more than 10 minutes ago, while ChatClerk was offline.
+- It has already replied 20 times in one hour in the same conversation. This prevents endless bot-to-bot chats.
+- It is a group, status or channel.
 
-## Dados e privacidade
+## Data and privacy
 
-Tudo fica em `dados/` (no Docker, no volume `dados`): sessão do WhatsApp, conversas e conhecimento. Quem tem essa pasta tem acesso ao seu WhatsApp. As conversas atendidas são enviadas à Anthropic para gerar as respostas e ficam guardadas até você apagá-las. Considere isso na sua política de privacidade (LGPD).
+Everything is stored in `dados/` (with Docker, in the `dados` volume): WhatsApp session, conversations and knowledge. Anyone with that folder has access to your WhatsApp. The conversations it handles are sent to Anthropic to generate replies and are kept until you delete them. Account for this in your privacy policy (GDPR, LGPD or similar).
 
-O Claude roda sem nenhuma ferramenta: não acessa arquivos, terminal nem internet. Mesmo assim, trate tudo o que estiver em **Conhecimento** como público, pois um cliente insistente pode extrair o conteúdo.
+Claude runs with no tools: it can't access files, the terminal or the internet. Even so, treat everything in **Conhecimento** as public, since a persistent customer may be able to extract it.
 
-## Desenvolver
+## Development
 
 ```sh
 npm test
 npm run check
 ```
 
-| Arquivo | Papel |
+| File | Role |
 |---|---|
-| `src/atendente.ts` | Regras: quando responder, calar e transferir |
-| `src/claude.ts` | Prompt e chamada ao Claude |
-| `src/whatsapp.ts` | Conexão com o WhatsApp (Baileys) |
-| `src/painel.ts`, `public/index.html` | Painel |
+| `src/atendente.ts` | Rules: when to reply, stay quiet and hand off |
+| `src/claude.ts` | Prompt and Claude call |
+| `src/whatsapp.ts` | WhatsApp connection (Baileys) |
+| `src/painel.ts`, `public/index.html` | Dashboard |
 | `src/banco.ts` | SQLite |
 
-## Licença
+## License
 
-[AGPL-3.0](LICENSE). Quem oferecer uma versão modificada como serviço precisa publicar o código.
+[AGPL-3.0](LICENSE). Anyone offering a modified version as a service must publish its source code.
